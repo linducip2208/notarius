@@ -162,6 +162,13 @@ func (a *App) dmsBulk(w http.ResponseWriter, r *http.Request) {
 		a.forbidden(w, r)
 		return
 	}
+	// Bulk approval is not a shortcut around the approval chain: it needs the
+	// same notary-level permission as deed approval and the chain must be
+	// complete for each file.
+	if action == "approve" && !rbac.Has(mw.RoleOf(r), rbac.PermApproveDeed) {
+		a.forbidden(w, r)
+		return
+	}
 	n := 0
 	for _, s := range ids {
 		id, err := strconv.ParseInt(s, 10, 64)
@@ -179,6 +186,9 @@ func (a *App) dmsBulk(w http.ResponseWriter, r *http.Request) {
 				n++
 			}
 		case "approve":
+			if !a.chainSatisfied(a.officeOf(r), id) {
+				continue
+			}
 			if err := a.dms.Move(a.officeOf(r), id, "APPROVED", a.uid(r), "bulk"); err == nil {
 				n++
 			}
@@ -321,11 +331,14 @@ func binCompare(a, b *cmpVer) string {
 
 // dmsFieldsSave stores per-document custom field values (validated).
 func (a *App) dmsFieldsSave(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
 	_ = r.ParseForm()
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if !a.requireFileClearance(w, r, id) {
+		return
+	}
 	vals := map[int64]string{}
 	for k, v := range r.Form {
 		var fid int64
@@ -374,17 +387,20 @@ func (a *App) dmsChainSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) dmsApproveStep(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireWrite(w, r) {
 		return
 	}
 	_ = r.ParseForm()
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if !a.requireFileClearance(w, r, id) {
+		return
+	}
 	step, _ := strconv.Atoi(r.FormValue("step"))
 	// Caller must satisfy the step's required role (server-side, not UI).
 	var need string
 	_ = a.db.QueryRow(`SELECT role_required FROM doc_approvals WHERE file_id=? AND step_order=? AND office_id=?`,
 		id, step, a.officeOf(r)).Scan(&need)
-	if need == "" || !rbac.Has(mw.RoleOf(r), need) {
+	if need == "" || !roleSatisfies(mw.RoleOf(r), need) {
 		a.forbidden(w, r)
 		return
 	}
@@ -400,6 +416,19 @@ func (a *App) dmsApproveStep(w http.ResponseWriter, r *http.Request) {
 	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "doc.approve.step", Entity: "file",
 		EntityID: strconv.FormatInt(id, 10), Detail: fmt.Sprintf("langkah %d %s", step, map[bool]string{true: "setuju", false: "tolak"}[approve])})
 	http.Redirect(w, r, "/documents/"+strconv.FormatInt(id, 10)+"?flash=Keputusan+dicatat", http.StatusSeeOther)
+}
+
+// roleSatisfies reports whether an actor fills a chain requirement. The
+// requirement is normally a ROLE name (notary, office_admin, ...), not a
+// permission; legacy rows may contain a permission, so accept either.
+func roleSatisfies(role, need string) bool {
+	if role == "" || need == "" {
+		return false
+	}
+	if role == need || role == rbac.RoleSuperAdmin {
+		return true
+	}
+	return rbac.Has(role, need)
 }
 
 // chainSatisfied reports whether all approval steps are APPROVED (or no chain).
@@ -545,7 +574,11 @@ func (a *App) officeExport(w http.ResponseWriter, r *http.Request) {
 	}
 	writeCSV("clients.csv", `SELECT id, kind, full_name, email, phone, address, npwp, reg_number, city, province, status, created_at FROM clients WHERE office_id=?`, office)
 	writeCSV("requests.csv", `SELECT id, client_id, service_id, status, title, created_at FROM service_requests WHERE office_id=?`, office)
-	writeCSV("deeds.csv", `SELECT id, number, title, kind, status, version, created_at FROM deed_drafts WHERE office_id=?`, office)
+	deedSQL := `SELECT id, number, title, kind, status, version, created_at FROM deed_drafts WHERE office_id=?`
+	if !willReader(mw.RoleOf(r)) {
+		deedSQL += ` AND kind<>'Will'`
+	}
+	writeCSV("deeds.csv", deedSQL, office)
 	writeCSV("invoices.csv", `SELECT id, number, client_id, total, paid, status, created_at FROM invoices WHERE office_id=?`, office)
 	writeCSV("files.csv", `SELECT id, owner_type, owner_id, original_name, mime, size_bytes, sha256, workflow_status, verification_status, created_at FROM files WHERE office_id=?`, office)
 	type fr struct{ ref, name string }

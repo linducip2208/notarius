@@ -339,16 +339,20 @@ func (s *Store) EnqueueOCR(officeID, fileID int64) (int64, error) {
 	return res.LastInsertId()
 }
 
-// Claim pops one QUEUED job atomically (SKIP LOCKED for multi-worker).
-func (s *Store) ClaimOCR() (OCRJob, bool) {
+// ClaimOCR pops one QUEUED job for this office atomically (SKIP LOCKED for
+// multi-worker). Office scoping stops staff in one office from processing
+// another office's OCR queue.
+func (s *Store) ClaimOCR(officeID int64) (OCRJob, bool) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return OCRJob{}, false
 	}
 	defer tx.Rollback()
 	var j OCRJob
-	err = tx.QueryRow(`SELECT id, file_id, status, attempts FROM doc_ocr_jobs
-		WHERE status='QUEUED' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&j.ID, &j.FileID, &j.Status, &j.Attempts)
+	err = tx.QueryRow(`SELECT j.id, j.file_id, j.status, j.attempts FROM doc_ocr_jobs j
+		JOIN files f ON f.id=j.file_id
+		WHERE j.status='QUEUED' AND f.office_id=? ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`, officeID).
+		Scan(&j.ID, &j.FileID, &j.Status, &j.Attempts)
 	if err != nil {
 		return OCRJob{}, false
 	}
@@ -936,7 +940,7 @@ func (s *Store) MergeDuplicates(officeID, canonicalID int64, dupIDs []int64) (in
 	return n, nil
 }
 func (s *Store) Expiring(officeID int64) ([]map[string]any, error) {
-	rows, err := s.db.Query(`SELECT id, original_name, expiry_date FROM files
+	rows, err := s.db.Query(`SELECT id, original_name, expiry_date, confidentiality FROM files
 		WHERE office_id=? AND expiry_date IS NOT NULL AND expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
 		ORDER BY expiry_date LIMIT 50`, officeID)
 	if err != nil {
@@ -946,9 +950,9 @@ func (s *Store) Expiring(officeID int64) ([]map[string]any, error) {
 	var out []map[string]any
 	for rows.Next() {
 		var id int64
-		var name, exp string
-		_ = rows.Scan(&id, &name, &exp)
-		out = append(out, map[string]any{"ID": id, "Name": name, "Expiry": exp})
+		var name, exp, conf string
+		_ = rows.Scan(&id, &name, &exp, &conf)
+		out = append(out, map[string]any{"ID": id, "Name": name, "Expiry": exp, "Conf": conf})
 	}
 	return out, rows.Err()
 }
@@ -957,14 +961,14 @@ func (s *Store) Expiring(officeID int64) ([]map[string]any, error) {
 func (s *Store) SearchFiles(officeID int64, ids []int64) ([]map[string]any, error) {
 	var out []map[string]any
 	for _, id := range ids {
-		var name, mime, status string
+		var name, mime, status, conf string
 		var size int64
-		err := s.db.QueryRow(`SELECT original_name, mime, size_bytes, ocr_status FROM files
-			WHERE id=? AND office_id=?`, id, officeID).Scan(&name, &mime, &size, &status)
+		err := s.db.QueryRow(`SELECT original_name, mime, size_bytes, ocr_status, confidentiality FROM files
+			WHERE id=? AND office_id=?`, id, officeID).Scan(&name, &mime, &size, &status, &conf)
 		if err != nil {
 			continue
 		}
-		out = append(out, map[string]any{"ID": id, "Name": name, "MIME": mime, "Size": size, "OCR": status})
+		out = append(out, map[string]any{"ID": id, "Name": name, "MIME": mime, "Size": size, "OCR": status, "Conf": conf})
 		if len(out) >= 50 {
 			break
 		}

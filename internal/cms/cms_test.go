@@ -85,3 +85,29 @@ func TestMediaValidate(t *testing.T) {
 		t.Fatal("svg aktif harus ditolak")
 	}
 }
+
+func TestValidateSVGFullDocument(t *testing.T) {
+	if err := ValidateSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>`)); err != nil {
+		t.Fatalf("SVG biasa harus lolos: %v", err)
+	}
+	// Payload after the 512-byte sniff window must still be rejected.
+	pad := make([]byte, 600)
+	for i := range pad {
+		pad[i] = ' '
+	}
+	raw := append([]byte(`<svg xmlns="http://www.w3.org/2000/svg">`), pad...)
+	raw = append(raw, []byte(`<script>alert(1)</script></svg>`)...)
+	if err := ValidateSVG(raw); err == nil {
+		t.Fatal("script setelah byte 512 harus ditolak")
+	}
+	for _, bad := range []string{
+		`<svg><a xlink:href="javascript:alert(1)">x</a></svg>`,
+		`<svg><image href="https://evil.example/x.png"/></svg>`,
+		`<svg><foreignObject><body onload="x"/></foreignObject></svg>`,
+		`<svg><style>@import "https://evil.example/x.css";</style></svg>`,
+	} {
+		if err := ValidateSVG([]byte(bad)); err == nil {
+			t.Fatalf("SVG aktif harus ditolak: %s", bad)
+		}
+	}
+}

@@ -342,7 +342,7 @@ func (a *App) cmsGallerySave(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	media, _ := strconv.ParseInt(r.FormValue("media_id"), 10, 64)
 	if media <= 0 {
-		http.Error(w, "ID media wajib (lihat ID di Media Library)", http.StatusBadRequest)
+		http.Error(w, "ID media wajib (lihat ID di Pustaka Media)", http.StatusBadRequest)
 		return
 	}
 	pos, _ := strconv.Atoi(r.FormValue("position"))

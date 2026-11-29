@@ -1,6 +1,6 @@
 {{define "client_edit"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/clients">Daftar Klien</a></li><li class="breadcrumb-item"><a href="/clients/{{.Data.C.ID}}">{{.Data.C.FullName}}</a></li><li class="breadcrumb-item active">Edit</li></ol></nav>
-<div class="card"><div class="card-header"><h3 class="card-title">Edit Profil Klien</h3></div>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/clients">Daftar Klien</a></li><li class="breadcrumb-item"><a href="/clients/{{.Data.C.ID}}">{{.Data.C.FullName}}</a></li><li class="breadcrumb-item active">Ubah</li></ol></nav>
+<div class="card"><div class="card-header"><h3 class="card-title">Ubah Profil Klien</h3></div>
 <form method="post" action="/clients/{{.Data.C.ID}}"><div class="card-body row">{{template "csrf" .}}
 {{if .Data.Error}}<div class="col-12"><div class="alert alert-danger">{{.Data.Error}}</div></div>{{end}}
 <div class="col-md-8 mb-2"><label class="form-label">Nama</label><input class="form-control" name="full_name" value="{{.Data.C.FullName}}" required/></div>
@@ -36,7 +36,7 @@
 {{template "page_close" .}}{{end}}
 
 {{define "client_merge"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/clients">Daftar Klien</a></li><li class="breadcrumb-item active">Gabung Duplikat</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/clients">Daftar Klien</a></li><li class="breadcrumb-item active">Gabung Duplikat</li></ol></nav>
 <div class="alert alert-warning">Pratinjau penggabungan. <strong>Tidak ada yang dihapus otomatis.</strong> Data pemenang dipertahankan; data ganda pindah ke pemenang lalu diarsipkan. Tercatat di audit.</div>
 <div class="card"><div class="card-header"><h3 class="card-title">Yang akan digabung ke <a href="/clients/{{.Data.MP.WinnerID}}">{{.Data.Winner}}</a></h3></div>
 <div class="card-body"><dl class="row">
@@ -47,10 +47,16 @@
 <dt class="col-4">Janji pindah</dt><dd class="col-8">{{.Data.MP.Appointments}}</dd>
 <dt class="col-4">Catatan pindah</dt><dd class="col-8">{{.Data.MP.Notes}}</dd>
 <dt class="col-4">Invoice pindah</dt><dd class="col-8">{{.Data.MP.Invoices}}</dd>
+<dt class="col-4">Legalisasi pindah</dt><dd class="col-8">{{.Data.MP.Legalizations}}</dd>
+<dt class="col-4">Wasiat pindah</dt><dd class="col-8">{{.Data.MP.Wills}}</dd>
+<dt class="col-4">Perwakilan pindah</dt><dd class="col-8">{{.Data.MP.Reps}}</dd>
+<dt class="col-4">Spesimen pindah</dt><dd class="col-8">{{.Data.MP.Specimens}}</dd>
+<dt class="col-4">Pihak matter pindah</dt><dd class="col-8">{{.Data.MP.Parties}}</dd>
+<dt class="col-4">Akun portal pindah</dt><dd class="col-8">{{.Data.MP.Portals}}</dd>
 </dl>
 <form method="post" action="/clients/merge"><div class="d-flex gap-2">{{template "csrf" .}}
 <input type="hidden" name="winner_id" value="{{.Data.MP.WinnerID}}"/><input type="hidden" name="loser_id" value="{{.Data.MP.LoserID}}"/>
 <a class="btn btn-ghost-secondary" href="/clients/{{.Data.MP.LoserID}}">Batal</a>
-<button class="btn btn-danger" type="submit" onclick="return confirm('Gabungkan #{{.Data.MP.LoserID}} ke #{{.Data.MP.WinnerID}}? Tidak dapat dibatalkan otomatis.')">Gabungkan Sekarang</button>
+<button class="btn btn-danger" type="submit" data-confirm="Gabungkan #{{.Data.MP.LoserID}} ke #{{.Data.MP.WinnerID}}? Tidak dapat dibatalkan otomatis.">Gabungkan Sekarang</button>
 </div></form></div></div>
 {{template "page_close" .}}{{end}}

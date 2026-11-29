@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"sync"
-	"time"
 )
 
 var (
@@ -80,49 +78,13 @@ type SiteSettings struct {
 	SetupDone                      bool
 }
 
-type Store struct {
-	db *sql.DB
-	// cache: rendered public fragments per office, invalidated on writes.
-	mu    sync.RWMutex
-	cache map[string]cached
-}
+type Store struct{ db *sql.DB }
 
-type cached struct {
-	at   time.Time
-	data any
-}
+func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 
-const cacheTTL = 5 * time.Minute
-
-func NewStore(db *sql.DB) *Store { return &Store{db: db, cache: map[string]cached{}} }
-
-func (s *Store) Invalidate(officeID int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p := fmt.Sprintf("o%d:", officeID)
-	for k := range s.cache {
-		if strings.HasPrefix(k, p) {
-			delete(s.cache, k)
-		}
-	}
-}
-
-func (s *Store) getCached(key string, fill func() (any, error)) (any, error) {
-	s.mu.RLock()
-	if c, ok := s.cache[key]; ok && time.Since(c.at) < cacheTTL {
-		s.mu.RUnlock()
-		return c.data, nil
-	}
-	s.mu.RUnlock()
-	v, err := fill()
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	s.cache[key] = cached{at: time.Now(), data: v}
-	s.mu.Unlock()
-	return v, nil
-}
+// Invalidate is retained for callers; public fragments are no longer cached
+// (the dead cache was removed in Stage 2).
+func (s *Store) Invalidate(officeID int64) {}
 
 // ---- branding ----
 

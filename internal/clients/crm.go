@@ -438,10 +438,11 @@ func (s *Store) MarkInconsistent(officeID, identityID int64, flag bool) error {
 
 // MergePreview describes what a merge would move (read-only).
 type MergePreview struct {
-	WinnerID, LoserID           int64
-	Requests, Files, Identities int
-	Appointments, Notes         int
-	Invoices                    int
+	WinnerID, LoserID                                       int64
+	Requests, Files, Identities                             int
+	Appointments, Notes                                     int
+	Invoices                                                int
+	Legalizations, Wills, Reps, Specimens, Parties, Portals int
 }
 
 // MergePreview counts relinkable rows for both sides.
@@ -467,6 +468,12 @@ func (s *Store) MergePreview(officeID, winnerID, loserID int64) (MergePreview, e
 	c(&mp.Appointments, `SELECT COUNT(*) FROM appointments WHERE client_id=?`)
 	c(&mp.Notes, `SELECT COUNT(*) FROM client_notes WHERE client_id=?`)
 	c(&mp.Invoices, `SELECT COUNT(*) FROM invoices WHERE client_id=?`)
+	c(&mp.Legalizations, `SELECT COUNT(*) FROM legalizations WHERE client_id=?`)
+	c(&mp.Wills, `SELECT COUNT(*) FROM wills WHERE client_id=?`)
+	c(&mp.Reps, `SELECT COUNT(*) FROM client_representatives WHERE client_id=?`)
+	c(&mp.Specimens, `SELECT COUNT(*) FROM client_specimens WHERE client_id=?`)
+	c(&mp.Parties, `SELECT COUNT(*) FROM matter_parties WHERE client_id=?`)
+	c(&mp.Portals, `SELECT COUNT(*) FROM user_client_links WHERE client_id=?`)
 	return mp, nil
 }
 
@@ -503,6 +510,36 @@ func (s *Store) MergeClients(officeID, winnerID, loserID int64, actor *int64) er
 		return err
 	}
 	if err := mk(`UPDATE invoices SET client_id=? WHERE client_id=?`, winnerID, loserID); err != nil {
+		return err
+	}
+	// Complete the relink for every table that carries client_id; otherwise
+	// the archived duplicate still owns legalization/will/representative rows
+	// and the merged client's history is silently split.
+	if err := mk(`UPDATE legalizations SET client_id=? WHERE client_id=?`, winnerID, loserID); err != nil {
+		return err
+	}
+	if err := mk(`UPDATE wills SET client_id=? WHERE client_id=?`, winnerID, loserID); err != nil {
+		return err
+	}
+	if err := mk(`UPDATE client_representatives SET client_id=? WHERE client_id=?`, winnerID, loserID); err != nil {
+		return err
+	}
+	if err := mk(`UPDATE client_specimens SET client_id=? WHERE client_id=?`, winnerID, loserID); err != nil {
+		return err
+	}
+	// Composite unique keys: move what can move, then drop only the rows that
+	// would duplicate an association the winner already has.
+	if err := mk(`UPDATE IGNORE matter_parties SET client_id=? WHERE client_id=?`, winnerID, loserID); err != nil {
+		return err
+	}
+	if err := mk(`DELETE FROM matter_parties WHERE client_id=?`, loserID); err != nil {
+		return err
+	}
+	if err := mk(`INSERT IGNORE INTO user_client_links(user_id, client_id)
+		SELECT user_id, ? FROM user_client_links WHERE client_id=?`, winnerID, loserID); err != nil {
+		return err
+	}
+	if err := mk(`DELETE FROM user_client_links WHERE client_id=?`, loserID); err != nil {
 		return err
 	}
 	if err := mk(`UPDATE clients SET status='ARCHIVED' WHERE id=?`, loserID); err != nil {

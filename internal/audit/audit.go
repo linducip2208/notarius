@@ -44,22 +44,39 @@ type Logger struct {
 func New(db *sql.DB, log *slog.Logger) *Logger { return &Logger{db: db, log: log} }
 
 // Record persists the event with a hash chain (prev_hash + HMAC chain_hash).
-// DB failure never breaks the request; it is logged so backup monitoring can catch it.
-// Chain is best-effort serialized via tx; concurrent writers serialize on the tail row.
+// DB failure never breaks the request; it is logged so backup monitoring can
+// catch it. Use RecordStrict for operations where a missing audit trail must
+// fail the response.
 func (l *Logger) Record(e Entry) {
+	if err := l.RecordStrict(e); err != nil {
+		l.log.Error("audit persist failed", "action", e.Action, "err", err)
+	}
+}
+
+// RecordStrict persists the event and returns the error. Callers that treat
+// the audit trail as part of the business invariant should use this.
+func (l *Logger) RecordStrict(e Entry) error {
 	l.log.Info("audit", "action", e.Action, "entity", e.Entity, "entity_id", e.EntityID)
 	if l.db == nil {
-		return
+		return fmt.Errorf("audit database unavailable")
 	}
 	tx, err := l.db.Begin()
 	if err != nil {
-		l.log.Error("audit persist failed", "err", err)
-		return
+		return err
 	}
 	defer tx.Rollback()
+	// Serialize the chain across requests and app instances on a stable row.
+	// Locking only the current tail row is not enough: two writers can both
+	// read the same tail before either insert, producing a forked chain.
+	var lockID int
+	if err := tx.QueryRow(`SELECT id FROM audit_chain_lock WHERE id=1 FOR UPDATE`).Scan(&lockID); err != nil {
+		return err
+	}
 	var lastID int64
 	var lastChain sql.NullString
-	_ = tx.QueryRow(`SELECT id, chain_hash FROM audit_logs ORDER BY id DESC LIMIT 1 FOR UPDATE`).Scan(&lastID, &lastChain)
+	if err := tx.QueryRow(`SELECT id, chain_hash FROM audit_logs ORDER BY id DESC LIMIT 1 FOR UPDATE`).Scan(&lastID, &lastChain); err != nil && err != sql.ErrNoRows {
+		return err
+	}
 	prev := ""
 	if lastChain.Valid {
 		prev = lastChain.String
@@ -75,12 +92,9 @@ func (l *Logger) Record(e Entry) {
 	chain := fmt.Sprintf("%x", mac.Sum(nil))
 	if _, err := tx.Exec(`INSERT INTO audit_logs(actor_id, action, entity, entity_id, detail, office_id, created_at, prev_hash, chain_hash)
 		VALUES(?,?,?,?,?,?,?,?,?)`, e.ActorID, e.Action, e.Entity, e.EntityID, e.Detail, e.OfficeID, now, prev, chain); err != nil {
-		l.log.Error("audit persist failed", "err", err)
-		return
+		return err
 	}
-	if err := tx.Commit(); err != nil {
-		l.log.Error("audit persist failed", "err", err)
-	}
+	return tx.Commit()
 }
 
 // Verify checks the hash chain over the last `limit` rows (0 = all, cap 10000).

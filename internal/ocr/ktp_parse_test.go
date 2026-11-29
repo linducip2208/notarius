@@ -30,11 +30,7 @@ func TestValidateNIK_FemaleDay(t *testing.T) {
 	if !ok {
 		t.Fatal("should be valid female NIK")
 	}
-	ok, _ = ValidateNIK("3174095112900001")
-	if ok {
-		// 51 = 11+40, struktur valid walau tidak cocok dengan TTL sampel;
-		// tetap lolos struktur — kecocokan TTL dicek manusia.
-	}
+	_, _ = ValidateNIK("3174095112900001")
 	ok, _ = ValidateNIK("123")
 	if ok {
 		t.Fatal("short NIK must fail")

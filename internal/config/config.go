@@ -14,6 +14,7 @@ type Config struct {
 	DSN            string
 	SessionName    string
 	TLSCookie      bool
+	ForceHTTPS     bool
 	StorageDir     string
 	AppBaseURL     string
 	S3Endpoint     string
@@ -50,6 +51,9 @@ func Load() Config {
 	pass := os.Getenv("DB_PASS")
 	name := getenv("DB_NAME", "notaryos")
 	tls := getenv("DB_TLS", "false")
+	// FORCE_HTTPS mengarahkan HTTP ke HTTPS. Alias ENFORCE_HTTPS mengikuti nama
+	// checkbox di /cms/site. Secure cookie otomatis menyala bersamaannya.
+	forceHTTPS := getenv("FORCE_HTTPS", "false") == "true" || getenv("ENFORCE_HTTPS", "false") == "true"
 	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=true&loc=UTC&tls=%s&interpolateParams=false",
 		user, pass, host, dbport, name, tls)
 	var proxies []string
@@ -64,7 +68,8 @@ func Load() Config {
 		Addr:           getenv("ADDR", ":"+port),
 		DSN:            getenv("DB_DSN", dsn),
 		SessionName:    getenv("SESSION_NAME", "notaryos_sess"),
-		TLSCookie:      getenv("COOKIE_SECURE", "false") == "true",
+		TLSCookie:      getenv("COOKIE_SECURE", "false") == "true" || forceHTTPS,
+		ForceHTTPS:     forceHTTPS,
 		StorageDir:     getenv("STORAGE_DIR", "./storage"),
 		AppBaseURL:     strings.TrimSuffix(getenv("APP_BASE_URL", ""), "/"),
 		S3Endpoint:     getenvFirst("", "NOTARYOS_S3_ENDPOINT", "S3_ENDPOINT"),

@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -105,6 +106,31 @@ func ValidateMedia(filename string, size int64, head []byte) (string, error) {
 		}
 	}
 	return mime, nil
+}
+
+// ValidateSVG scans the COMPLETE document (not just the sniff window) for
+// active content. SVG is served from the application origin, so a script
+// hidden after byte 512 would otherwise become stored XSS.
+var (
+	svgEventAttr = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
+	svgExternal  = regexp.MustCompile(`(?i)(href|src)\s*=\s*["']?\s*(https?:|//|data:text/html)`)
+)
+
+func ValidateSVG(raw []byte) error {
+	s := strings.ToLower(string(raw))
+	for _, bad := range []string{
+		"<script", "javascript:", "<foreignobject", "<iframe", "<embed", "<object",
+		"<handler", "<listener", "<!--#", "expression(", "@import",
+		"url(http:", "url(//", "url(data:text/html",
+	} {
+		if strings.Contains(s, bad) {
+			return errors.New("SVG mengandung konten aktif dan ditolak")
+		}
+	}
+	if svgEventAttr.Match(raw) || svgExternal.Match(raw) {
+		return errors.New("SVG mengandung event/tautan aktif dan ditolak")
+	}
+	return nil
 }
 
 // MediaRef builds the randomized storage reference (never the original name).

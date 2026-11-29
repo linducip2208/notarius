@@ -44,6 +44,13 @@ func (s *Store) CreateDraft(officeID int64, requestID *int64, title, kind string
 	if title == "" {
 		return 0, errors.New("judul akta wajib diisi")
 	}
+	// A draft may only be linked to a request owned by the same office.
+	if requestID != nil {
+		var reqOffice int64
+		if err := s.db.QueryRow(`SELECT office_id FROM service_requests WHERE id=?`, *requestID).Scan(&reqOffice); err != nil || reqOffice != officeID {
+			return 0, errors.New("permohonan tidak ditemukan di kantor ini")
+		}
+	}
 	var body string
 	if templateID != nil {
 		var approved bool
@@ -71,11 +78,18 @@ func (s *Store) CreateDraft(officeID int64, requestID *int64, title, kind string
 // The pre-update draft content is snapshotted as the current version number
 // first (so v1 is never lost), then the new content becomes version+1.
 func (s *Store) SaveVersion(deedID int64, content string, createdBy *int64, note string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	var locked bool
 	var status string
 	var version int
 	var curContent sql.NullString
-	if err := s.db.QueryRow(`SELECT locked, status, version, content FROM deed_drafts WHERE id=?`,
+	// Serialize concurrent revisions of the same deed: the second writer
+	// must see the first writer's version, not race to the same version+1.
+	if err := tx.QueryRow(`SELECT locked, status, version, content FROM deed_drafts WHERE id=? FOR UPDATE`,
 		deedID).Scan(&locked, &status, &version, &curContent); err != nil {
 		return err
 	}
@@ -83,13 +97,10 @@ func (s *Store) SaveVersion(deedID int64, content string, createdBy *int64, note
 		return errors.New("akta final terkunci — buat revisi resmi baru, jangan ubah final")
 	}
 	hash := docengine.VersionHash(content, nil)
-	tx, err := s.db.Begin()
-	if err != nil {
+	var have int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM deed_versions WHERE deed_id=? AND version=?`, deedID, version).Scan(&have); err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	var have int
-	_ = tx.QueryRow(`SELECT COUNT(*) FROM deed_versions WHERE deed_id=? AND version=?`, deedID, version).Scan(&have)
 	if have == 0 {
 		oldBody := ""
 		if curContent.Valid {
@@ -167,7 +178,9 @@ func (s *Store) approveOnce(deedID int64, number string, approverID int64) error
 		return err
 	}
 	var dup int
-	_ = tx.QueryRow(`SELECT COUNT(*) FROM deed_drafts WHERE office_id=? AND number=? AND id<>?`, officeID, number, deedID).Scan(&dup)
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM deed_drafts WHERE office_id=? AND number=? AND id<>?`, officeID, number, deedID).Scan(&dup); err != nil {
+		return err
+	}
 	if dup > 0 {
 		return errDupNumber()
 	}
@@ -179,7 +192,9 @@ func (s *Store) approveOnce(deedID int64, number string, approverID int64) error
 		return err
 	}
 	var next int64 = 1
-	_ = tx.QueryRow(`SELECT COALESCE(MAX(entry_no),0)+1 FROM repertorium WHERE office_id=? FOR UPDATE`, officeID).Scan(&next)
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(entry_no),0)+1 FROM repertorium WHERE office_id=? FOR UPDATE`, officeID).Scan(&next); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`INSERT INTO repertorium(office_id, entry_no, entry_date, deed_id, description)
 		VALUES(?,?,CURDATE(),?,?)`, officeID, next, deedID, "Akta "+number+": "+title); err != nil {
 		return err

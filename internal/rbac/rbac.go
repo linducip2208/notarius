@@ -26,6 +26,7 @@ const (
 	PermApproveDeed     = "deed.approve"
 	PermViewProtocol    = "protocol.view"
 	PermManageRepert    = "repertorium.manage"
+	PermManageDocs      = "doc.manage"
 	PermViewFinance     = "finance.view"
 	PermManageFinance   = "finance.manage"
 	PermManageTemplates = "template.manage"
@@ -60,7 +61,7 @@ var rolePerms = map[string][]string{
 	RoleSuperAdmin: {"*"},
 	RoleOfficeAdmin: {
 		PermViewClient, PermCreateClient, PermEditClient, PermViewIdentity,
-		PermDraftDeed, PermEditDeed, PermViewProtocol, PermManageRepert,
+		PermDraftDeed, PermEditDeed, PermViewProtocol, PermManageRepert, PermManageDocs,
 		PermViewFinance, PermManageTemplates, PermManageUsers, PermViewReports,
 		PermManageOffice, PermLegalize, PermGovSubmit,
 		PermWebsiteView, PermWebsiteManage, PermWebPagesView, PermWebPagesCreate,
@@ -70,7 +71,7 @@ var rolePerms = map[string][]string{
 	},
 	RoleNotary: {
 		PermViewClient, PermCreateClient, PermEditClient, PermViewIdentity, PermVerifyIdentity,
-		PermDraftDeed, PermEditDeed, PermApproveDeed, PermViewProtocol, PermManageRepert,
+		PermDraftDeed, PermEditDeed, PermApproveDeed, PermViewProtocol, PermManageRepert, PermManageDocs,
 		PermViewFinance, PermManageTemplates, PermViewReports, PermLegalize, PermGovSubmit,
 		PermWebsiteView, PermWebPagesView, PermWebPagesCreate, PermWebPagesUpdate,
 		PermWebPagesPublish, PermWebArticles, PermWebMedia,
@@ -78,14 +79,14 @@ var rolePerms = map[string][]string{
 	},
 	RoleSubstitute: {
 		PermViewClient, PermViewIdentity, PermDraftDeed, PermEditDeed, PermApproveDeed,
-		PermViewProtocol, PermViewReports, PermLegalize,
+		PermViewProtocol, PermManageDocs, PermViewReports, PermLegalize,
 		PermWebsiteView, PermWebPagesView, PermWebPagesCreate, PermWebPagesUpdate,
 		PermWebPagesPublish, PermWebArticles, PermWebMedia,
 		PermWebInquiries, PermWebEngagement, PermAuditView, PermLCCView, PermLCCManage,
 	},
 	RoleStaff: {
 		PermViewClient, PermCreateClient, PermEditClient, PermViewIdentity,
-		PermDraftDeed, PermEditDeed, PermViewReports, PermRequestService,
+		PermDraftDeed, PermEditDeed, PermManageDocs, PermViewReports, PermRequestService,
 		PermWebsiteView, PermWebPagesView, PermWebPagesCreate, PermWebPagesUpdate, PermWebMedia,
 		PermWebArticles,
 		PermWebInquiries, PermWebEngagement, PermAuditView,
@@ -95,7 +96,7 @@ var rolePerms = map[string][]string{
 		PermWebsiteView, PermAuditView,
 	},
 	RoleDocOperator: {
-		PermViewClient, PermDraftDeed, PermEditDeed, PermViewProtocol, PermManageTemplates,
+		PermViewClient, PermDraftDeed, PermEditDeed, PermViewProtocol, PermManageDocs, PermManageTemplates,
 		PermWebsiteView,
 	},
 	RoleClient:  {PermRequestService},

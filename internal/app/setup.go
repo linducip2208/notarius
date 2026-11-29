@@ -46,6 +46,19 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
+	// Serialize concurrent first-run submissions across app instances. The
+	// in-transaction COUNT below cannot lock an empty users table, so two
+	// simultaneous requests could otherwise create two super_admins.
+	var lock int
+	if err := a.db.QueryRow(`SELECT GET_LOCK('notaryos_setup', 10)`).Scan(&lock); err != nil || lock != 1 {
+		http.Error(w, "pengaturan awal sedang diproses — coba lagi", http.StatusServiceUnavailable)
+		return
+	}
+	defer func() { _, _ = a.db.Exec(`SELECT RELEASE_LOCK('notaryos_setup')`) }()
+	if !a.setupNeeded() {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "form tidak valid", http.StatusBadRequest)
 		return
@@ -53,7 +66,7 @@ func (a *App) setupSubmit(w http.ResponseWriter, r *http.Request) {
 	office := strings.TrimSpace(r.FormValue("office_name"))
 	notary := strings.TrimSpace(r.FormValue("notary_name"))
 	admin := strings.TrimSpace(r.FormValue("admin_name"))
-	email := strings.TrimSpace(r.FormValue("admin_email"))
+	email := strings.ToLower(strings.TrimSpace(r.FormValue("admin_email")))
 	pw := r.FormValue("password")
 	confirm := r.FormValue("password_confirm")
 

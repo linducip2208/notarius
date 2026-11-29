@@ -65,6 +65,7 @@ func (a *App) specimenUpload(w http.ResponseWriter, r *http.Request) {
 		a.forbidden(w, r)
 		return
 	}
+	capRequestBody(w, r, 18<<20)
 	_ = r.ParseMultipartForm(16 << 20)
 	cid, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if _, err := a.clients.Get(a.officeOf(r), cid); err != nil {
@@ -99,6 +100,21 @@ func (a *App) specimenUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "client.specimen.add", Entity: "client", EntityID: strconv.FormatInt(cid, 10), Detail: kind})
 	http.Redirect(w, r, "/clients/"+strconv.FormatInt(cid, 10)+"/specimens?flash=Spesimen+disimpan", http.StatusSeeOther)
+}
+
+// safeSQLName limits a database identifier to characters MySQL itself allows
+// unquoted. Backup still uses exec.Command without a shell; this is defence
+// against option/argument injection from a misconfigured environment.
+func safeSQLName(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '$') {
+			return false
+		}
+	}
+	return true
 }
 
 // ---- bank reconciliation ----
@@ -138,6 +154,7 @@ func (a *App) bankUpload(w http.ResponseWriter, r *http.Request) {
 		a.forbidden(w, r)
 		return
 	}
+	capRequestBody(w, r, 10<<20)
 	_ = r.ParseMultipartForm(8 << 20)
 	f, _, err := r.FormFile("file")
 	if err != nil {
@@ -368,6 +385,10 @@ func (a *App) deedPackage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if d.Kind == "Will" && !willReader(mw.RoleOf(r)) {
+		a.forbidden(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="akta-%d.zip"`, id))
 	zw := zip.NewWriter(w)
@@ -517,7 +538,7 @@ func (a *App) retentionTask(w http.ResponseWriter, r *http.Request) {
 			if n > 0 {
 				continue
 			}
-			title := fmt.Sprintf("Review retensi: dok #%d (%s) berumur >10 tahun", id, name)
+			title := fmt.Sprintf("Tinjauan retensi: dok #%d (%s) berumur >10 tahun", id, name)
 			if _, err := a.db.Exec(`INSERT INTO tasks(office_id, title, due_date, created_by, ref_type, ref_id) VALUES(?,?,CURDATE()+INTERVAL 7 DAY,?, 'file', ?)`,
 				office, title, a.uid(r), id); err == nil {
 				made++
@@ -565,6 +586,14 @@ func (a *App) backupNow(w http.ResponseWriter, r *http.Request) {
 	user := getenv("DB_USER", "notaryos")
 	pass := os.Getenv("DB_PASS")
 	dbname := getenv("DB_NAME", "notaryos")
+	if !safeSQLName(dbname) {
+		http.Error(w, "DB_NAME tidak valid untuk backup", http.StatusInternalServerError)
+		return
+	}
+	if strings.HasPrefix(strings.TrimSpace(recipient), "-") {
+		http.Error(w, "GPG_RECIPIENT tidak valid", http.StatusInternalServerError)
+		return
+	}
 	// Kredensial via defaults-file 0600 (tidak lewat argv/ps).
 	cnf, err := os.CreateTemp("", "notaryos-backup-*.cnf")
 	if err != nil {
@@ -575,8 +604,10 @@ func (a *App) backupNow(w http.ResponseWriter, r *http.Request) {
 	_ = os.Chmod(cnf.Name(), 0o600)
 	fmt.Fprintf(cnf, "[client]\nhost=%s\nuser=%s\npassword=%s\n", host, user, strings.ReplaceAll(pass, "\n", ""))
 	_ = cnf.Close()
-	dump := exec.Command(mysqldump, "--defaults-extra-file="+cnf.Name(), "--single-transaction", "--routines", dbname)
-	crypt := exec.Command(gpgBin, "--batch", "--yes", "--encrypt", "--recipient", recipient, "-o", name)
+	// #nosec G702/G204 -- no shell; dbname/recipient are validated above,
+	// executable paths come from exec.LookPath, output name is generated.
+	dump := exec.Command(mysqldump, "--defaults-extra-file="+cnf.Name(), "--single-transaction", "--routines", dbname) // #nosec G204,G702
+	crypt := exec.Command(gpgBin, "--batch", "--yes", "--encrypt", "--recipient", recipient, "-o", name)               // #nosec G204,G702
 	gpgIn, err := crypt.StdinPipe()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -685,7 +716,7 @@ func (a *App) willReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "will.review", Entity: "will", EntityID: strconv.FormatInt(id, 10)})
-	http.Redirect(w, r, "/wills?flash=Review+tahunan+dicatat", http.StatusSeeOther)
+	http.Redirect(w, r, "/wills?flash=Tinjauan+tahunan+dicatat", http.StatusSeeOther)
 }
 
 // willOpen records a witnessed opening (notary + named witness + note). Handover stays separate.

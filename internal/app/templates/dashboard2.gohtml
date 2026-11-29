@@ -6,7 +6,11 @@
 .sv-btn{display:inline-block;padding:9px 18px;border-radius:10px;font-weight:700;font-size:.85rem;text-decoration:none;border:1px solid #e2e8f0;background:#fff;color:#101f3c}
 .sv-btn.primary{background:#2f6fed;border-color:#2f6fed;color:#fff}
 .sv-grid{display:grid;grid-template-columns:280px 1fr 1fr 330px;gap:16px;align-items:start}
-.sv-card{background:#fff;border:1px solid #edf0f5;border-radius:16px;padding:18px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+/* min-width:0 mencegah kartu grid mewarisi min-content dari tabel di dalamnya
+   (tanpa ini layout viewport HP melebar walaupun .table-responsive sudah auto). */
+.sv-card{background:#fff;border:1px solid #edf0f5;border-radius:16px;padding:18px;box-shadow:0 1px 2px rgba(16,24,40,.04);min-width:0;max-width:100%}
+.sv-grid>*{min-width:0;max-width:100%}
+.table-responsive{max-width:100%}
 .sv-card h3{font-size:1rem;font-weight:800;color:#101f3c;margin:0 0 4px}
 .sv-sub{font-size:.78rem;color:#7a8699;margin:0 0 12px}
 .sv-projects{grid-row:span 2}
@@ -65,16 +69,24 @@
 .sv-promo h3{font-size:1.05rem}
 .sv-illus{font-size:3rem;margin:8px 0}
 @media(max-width:1280px){.sv-grid{grid-template-columns:1fr 1fr}.sv-projects,.sv-today{grid-row:auto}.sv-feat{grid-template-columns:1fr}}
-@media(max-width:760px){.sv-grid{grid-template-columns:1fr}.sv-feat{grid-template-columns:1fr}.sv-grow{grid-template-columns:1fr}}
+@media(max-width:760px){
+  .sv-grid{grid-template-columns:minmax(0,1fr)}
+  /* Kartu dengan inline grid-column:span 2/3 masih membuat kolom implisit
+     dan mengerutkan kolom pertama sampai 0px di HP — paksa satu kolom. */
+  .sv-grid>*{grid-column:auto!important}
+  .sv-feat{grid-template-columns:1fr}.sv-grow{grid-template-columns:1fr}
+  .sv-donut{max-width:100%;height:auto;aspect-ratio:1}
+  .sv-top .sv-actions{flex-wrap:wrap}.sv-btn{padding:9px 12px}
+}
 </style>
 <div class="sv-top">
-<div><p class="sv-crumb">Beranda &nbsp;-&nbsp; Dashboard &nbsp;-&nbsp; <b>Permohonan</b></p><h2 class="sv-title">Dashboard</h2></div>
+<div><p class="sv-crumb">Beranda &nbsp;-&nbsp; Dasbor &nbsp;-&nbsp; <b>Permohonan</b></p><h2 class="sv-title">Dasbor</h2></div>
 <div class="sv-actions">{{if can .Role "client.create"}}<a class="sv-btn" href="/clients/new">Klien Baru</a>{{end}}<a class="sv-btn primary" href="/requests">+ Permohonan Baru</a></div>
 </div>
 {{if .Data.PwStale}}<div class="alert alert-warning" role="alert">Kata sandi Anda tidak diganti &gt;180 hari. Minta admin mereset demi keamanan akun.</div>{{end}}
 {{if .Data.MFAWarn}}<div class="alert alert-danger" role="alert">Akun Anda berhak akses wasiat — aktifkan MFA di <a href="/mfa">/mfa</a> demi keamanan register wasiat.</div>{{end}}
 {{if or (eq .Role "notary") (eq .Role "substitute_notary") (eq .Role "super_admin") (eq .Role "office_admin") .Data.SLAOverdue .Data.DocOverdue .Data.WFOverdue}}<div class="card mb-3"><div class="card-body d-flex gap-3 flex-wrap align-items-center">
-<div><span class="subheader">Menunggu Persetujuan</span><div class="h1 mb-0">{{.Data.ToApprove}}</div><a href="/deeds?status=IN_REVIEW">Review akta →</a></div>
+<div><span class="subheader">Menunggu Persetujuan</span><div class="h1 mb-0">{{.Data.ToApprove}}</div><a href="/deeds?status=IN_REVIEW">Tinjau akta →</a></div>
 <div><span class="subheader">Siap Tanda Tangan</span><div class="h1 mb-0">{{.Data.ReadySign}}</div><a href="/deeds?status=APPROVED">Akta disetujui →</a></div>
 <div><span class="subheader">Permohonan Macet (SLA)</span><div class="h1 mb-0">{{.Data.Stuck}}</div><a href="/requests">Lihat antrean →</a></div>
 </div></div>{{end}}

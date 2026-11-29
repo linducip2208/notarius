@@ -44,6 +44,7 @@ func main() {
 		log.Error("app init failed", "err", err)
 		os.Exit(1)
 	}
+	defer a.Close()
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           a.Router(),

@@ -32,6 +32,7 @@ func (a *App) avatarUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sesi tidak valid", http.StatusUnauthorized)
 		return
 	}
+	capRequestBody(w, r, 14<<20)
 	if err := r.ParseMultipartForm(12 << 20); err != nil {
 		http.Error(w, "berkas terlalu besar (maks 10 MB)", http.StatusBadRequest)
 		return

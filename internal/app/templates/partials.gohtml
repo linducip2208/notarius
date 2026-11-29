@@ -13,15 +13,41 @@
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <script>if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){/* offline opsional, abaikan */});});}</script>
+<script>(function(){function bar(){if(!document.body)return null;var b=document.getElementById('sn-offline-bar');if(!b){b=document.createElement('div');b.id='sn-offline-bar';b.setAttribute('role','status');b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:2100;padding:8px 12px;background:#8a1c1c;color:#fff;text-align:center;font-size:.85rem';document.body.appendChild(b);}return b;}function sync(){var b=bar();if(!b)return;var on=navigator.onLine;b.textContent=on?'':'Anda offline — data tidak dapat dikirim ke server. Periksa koneksi lalu ulangi.';b.style.display=on?'none':'block';document.querySelectorAll('button[type=submit],input[type=submit]').forEach(function(el){if(on){if(el.getAttribute('data-sn-off')==='1'){el.disabled=false;el.removeAttribute('data-sn-off');}}else if(!el.disabled){el.disabled=true;el.setAttribute('data-sn-off','1');}});}document.addEventListener('submit',function(e){if(!navigator.onLine){e.preventDefault();var b=bar();if(b){b.textContent='Anda offline — perubahan belum dikirim. Sambungkan koneksi lalu ulangi.';b.style.display='block';}}},true);window.addEventListener('online',sync);window.addEventListener('offline',sync);document.addEventListener('DOMContentLoaded',sync);})();</script>
 <style>.sn-pwa{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:2000;display:flex;align-items:center;gap:10px;max-width:min(92vw,420px);background:#101f3c;color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:10px 12px;font-size:.85rem;box-shadow:0 12px 32px rgba(0,0,0,.35)}.sn-pwa button{font:inherit;cursor:pointer;border-radius:8px;border:0;padding:8px 12px;font-weight:700;white-space:nowrap}.sn-pwa .sn-go{background:#c9a844;color:#101f3c}.sn-pwa .sn-no{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35)}@media (prefers-reduced-motion:reduce){.sn-pwa{transition:none!important;animation:none!important}}</style>
 <script defer>(function(){if(!('serviceWorker' in navigator))return;var KEY='sn-pwa-dismiss-v1',COOL=14*24*60*60*1000,defEvt=null,installEl=null,updateEl=null,doneReload=false;function standalone(){try{if(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)return true;if(navigator.standalone)return true;}catch(e){}return false;}function dismissed(){try{var v=parseInt(localStorage.getItem(KEY)||'0',10)||0;return(Date.now()-v)<COOL;}catch(e){return false;}}function remember(){try{localStorage.setItem(KEY,String(Date.now()));}catch(e){}}function ready(fn){if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',fn,{once:true});}else{fn();}}function closeInstall(save){if(installEl&&installEl.parentNode){installEl.parentNode.removeChild(installEl);}installEl=null;if(save)remember();}function renderInstall(){if(defEvt===null||installEl||updateEl||standalone()||dismissed())return;if(!document.body)return;installEl=document.createElement('div');installEl.id='sn-pwa-install';installEl.className='sn-pwa';installEl.setAttribute('role','dialog');installEl.setAttribute('aria-live','polite');installEl.setAttribute('aria-label','Pasang aplikasi');var t=document.createElement('span');t.textContent='Pasang aplikasi agar cepat dibuka?';var go=document.createElement('button');go.type='button';go.className='sn-go';go.textContent='Pasang';var no=document.createElement('button');no.type='button';no.className='sn-no';no.textContent='Nanti';no.setAttribute('aria-label','Tutup tawaran pasang aplikasi');go.onclick=function(){if(defEvt){try{defEvt.prompt();}catch(e){}try{defEvt.userChoice.then(function(){closeInstall(true);defEvt=null;}).catch(function(){closeInstall(true);defEvt=null;});}catch(e){closeInstall(true);defEvt=null;}}else{closeInstall(true);}};no.onclick=function(){closeInstall(true);defEvt=null;};installEl.appendChild(t);installEl.appendChild(go);installEl.appendChild(no);document.body.appendChild(installEl);}function renderUpdate(){if(updateEl||!document.body)return;updateEl=document.createElement('div');updateEl.id='sn-pwa-update';updateEl.className='sn-pwa';updateEl.setAttribute('role','status');updateEl.setAttribute('aria-live','polite');var t=document.createElement('span');t.textContent='Versi baru tersedia \u2014 Muat ulang?';var go=document.createElement('button');go.type='button';go.className='sn-go';go.textContent='Muat ulang';var no=document.createElement('button');no.type='button';no.className='sn-no';no.textContent='Nanti';go.onclick=function(){window.location.reload();};no.onclick=function(){if(updateEl&&updateEl.parentNode){updateEl.parentNode.removeChild(updateEl);}updateEl=null;};updateEl.appendChild(t);updateEl.appendChild(go);updateEl.appendChild(no);document.body.appendChild(updateEl);}window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();defEvt=e;ready(renderInstall);});try{navigator.serviceWorker.addEventListener('controllerchange',function(){if(doneReload)return;doneReload=true;ready(renderUpdate);});}catch(e){}window.addEventListener('appinstalled',function(){closeInstall(true);defEvt=null;});})();</script>
 <link rel="stylesheet" href="/assets/vendor/tabler.min.css"/>
 <link rel="stylesheet" href="/assets/notarius/tokens.css"/>
 <link rel="stylesheet" href="/assets/notarius/tillora.css"/>
 <style>:root{--wl-primary:{{.Brand.Primary}};--wl-secondary:{{.Brand.Secondary}};--wl-accent:{{.Brand.Accent}};--wl-header:{{.Brand.HeaderBG}};--wl-radius:{{.Brand.ButtonRadius}};--app-primary:var(--wl-primary);--app-primary-hover:var(--wl-primary)}body{font-family:{{css .Brand.FontStack}}}.btn-primary{background:var(--wl-primary);border-color:var(--wl-primary)}.navbar-brand,.page-title{color:var(--wl-secondary)}.skip-link{position:absolute;left:-9999px;top:0;z-index:1050}.skip-link:focus{left:8px;top:8px}</style>
-<style>@media (max-width:576px){td .d-flex,td form.d-flex{flex-wrap:wrap}.btn{white-space:normal;text-align:center}h1.page-title,.page-title{font-size:1.25rem}}</style>
+<style>
+/* Layar kecil (termasuk 360px): form aksi & header kartu boleh turun baris.
+ * dms.gohtml/ops.gohtml punya banyak input max-width + tombol dalam satu baris;
+ * tanpa ini baris tersebut meluber dan memicu scroll horizontal seluruh halaman. */
+@media (max-width:576px){
+  form.d-flex,
+  .card-header .d-flex,
+  .card-body .d-flex,
+  .card-footer .d-flex,
+  .page-header .d-flex,
+  td .d-flex,
+  td form.d-flex{flex-wrap:wrap!important}
+  .card-header{flex-wrap:wrap;gap:.35rem}
+  .card-header .card-title{min-width:0}
+  .d-flex > input.form-control,
+  .d-flex > select.form-select,
+  .d-flex > .form-control,
+  .d-flex > .form-select{min-width:0;flex:1 1 140px}
+  .table-responsive{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .table-responsive code{overflow-wrap:anywhere}
+  .app-container{padding-inline:.75rem}
+  .btn{white-space:normal;text-align:center}
+  h1.page-title,.page-title{font-size:1.25rem}
+}
+</style>
 <style>@media print{.no-print,.app-topbar,.topbar-nav,#snTopNav{display:none!important}form,.btn,button{display:none!important}.app-main{margin:0!important}.page-body .container-xl,.app-container{max-width:100%!important}body{background:#fff!important}table{font-size:11pt}thead{display:table-header-group}tr{page-break-inside:avoid}h1,h2,h3{page-break-after:avoid}.table-responsive{overflow:visible!important}.card{box-shadow:none!important}@page{margin:12mm}}</style>
 <script src="/assets/vendor/tabler.min.js"></script>
+<script>(function(){document.addEventListener('DOMContentLoaded',function(){var d=document.getElementById('snTopNav');if(!d)return;d.addEventListener('click',function(e){var a=e.target.closest('a');if(!a||a.classList.contains('dropdown-toggle'))return;if(!d.classList.contains('show'))return;if(window.bootstrap&&bootstrap.Collapse.getInstance(d))bootstrap.Collapse.getInstance(d).hide();else d.classList.remove('show','open');});});})();</script>
 <!-- htmx tidak dipakai (tidak ada atribut hx-* di template mana pun); sengaja tidak dimuat -->
 </head>{{end}}
 
@@ -46,7 +72,7 @@
 <div class="dropdown-menu dropdown-menu-end create-menu"><div class="dd-heading">Buat baru</div><div class="create-grid">
 {{if can .Role "client.create"}}<a class="create-item" href="/clients/new"><span class="create-icon tone-primary">👥</span><span><strong>Klien</strong><small>Daftar baru</small></span></a>{{end}}
 <a class="create-item" href="/requests"><span class="create-icon tone-cyan">🧾</span><span><strong>Permohonan</strong><small>Layanan baru</small></span></a>
-{{if can .Role "deed.draft"}}<a class="create-item" href="/deeds"><span class="create-icon tone-violet">📝</span><span><strong>Draft akta</strong><small>Mulai minuta</small></span></a>{{end}}
+{{if can .Role "deed.draft"}}<a class="create-item" href="/deeds"><span class="create-icon tone-violet">📝</span><span><strong>Draf akta</strong><small>Mulai minuta</small></span></a>{{end}}
 {{if can .Role "finance.manage"}}<a class="create-item" href="/finance"><span class="create-icon tone-success">💰</span><span><strong>Invoice</strong><small>Tagihan baru</small></span></a>{{end}}
 </div></div>
 </div>
@@ -74,9 +100,9 @@
 <nav class="topbar-nav" aria-label="Navigasi utama"><div class="app-container">
 <div id="snTopNav" class="sn-topnav-collapse">
 <ul class="nav-menu" id="mainnav">
-<li class="nav-item dropdown"><a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">🏠<span>Dashboard</span></a>
-<ul class="dropdown-menu nav-dropdown"><li class="dd-heading">Overview</li>
-<li><a class="dropdown-item nav-dd-item" href="/app"><span class="dd-icon">🏠</span><span><strong>Dashboard</strong><small>Antrean, akta &amp; agenda</small></span></a></li>
+<li class="nav-item dropdown"><a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">🏠<span>Dasbor</span></a>
+<ul class="dropdown-menu nav-dropdown"><li class="dd-heading">Ringkasan</li>
+<li><a class="dropdown-item nav-dd-item" href="/app"><span class="dd-icon">🏠</span><span><strong>Dasbor</strong><small>Antrean, akta &amp; agenda</small></span></a></li>
 <li><a class="dropdown-item nav-dd-item" href="/appointments"><span class="dd-icon">📅</span><span><strong>Janji Temu</strong><small>Jadwal pembacaan</small></span></a></li>
 <li><a class="dropdown-item nav-dd-item" href="/tasks"><span class="dd-icon">☰</span><span><strong>Tugas</strong><small>{{if .PendingTasks}}{{.PendingTasks}} terbuka{{else}}Todo tim{{end}}</small></span></a></li>
 </ul></li>
@@ -105,19 +131,19 @@
 <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">📁<span>Dokumen</span></a>
 <div class="dropdown-menu mega-menu has-feature"><div class="mega-grid" style="--mega-cols: 2;">
 <div class="mega-col"><div class="mega-title">DMS</div>
-<a class="mega-link" href="/dms"><span class="mega-icon">📊</span><span class="mega-text"><strong>Overview DMS</strong><span>Status &amp; kesehatan arsip</span></span></a>
-<a class="mega-link" href="/dms/library"><span class="mega-icon">📁</span><span class="mega-text"><strong>Library</strong><span>Semua berkas</span></span></a>
-<a class="mega-link" href="/dms/search"><span class="mega-icon">🔍</span><span class="mega-text"><strong>Pencarian</strong><span>Full-text dokumen</span></span></a>
+<a class="mega-link" href="/dms"><span class="mega-icon">📊</span><span class="mega-text"><strong>Ringkasan DMS</strong><span>Status &amp; kesehatan arsip</span></span></a>
+<a class="mega-link" href="/dms/library"><span class="mega-icon">📁</span><span class="mega-text"><strong>Perpustakaan Berkas</strong><span>Semua berkas</span></span></a>
+<a class="mega-link" href="/dms/search"><span class="mega-icon">🔍</span><span class="mega-text"><strong>Pencarian</strong><span>Telusur teks penuh</span></span></a>
 <a class="mega-link" href="/dms/ocr"><span class="mega-icon">⚙</span><span class="mega-text"><strong>Antrean OCR</strong><span>Ekstraksi teks</span></span></a>
 </div>
 <div class="mega-col"><div class="mega-title">Kearsipan</div>
 <a class="mega-link" href="/dms/duplicates"><span class="mega-icon">⧉</span><span class="mega-text"><strong>Duplikat</strong><span>Deteksi ganda</span></span></a>
 <a class="mega-link" href="/dms/archive"><span class="mega-icon">🗄</span><span class="mega-text"><strong>Arsip Fisik</strong><span>Lokasi boks</span></span></a>
-<a class="mega-link" href="/dms/retention"><span class="mega-icon">⏳</span><span class="mega-text"><strong>Retensi &amp; Hold</strong><span>Jadwal retensi</span></span></a>
+<a class="mega-link" href="/dms/retention"><span class="mega-icon">⏳</span><span class="mega-text"><strong>Retensi &amp; Tahan Hukum</strong><span>Jadwal retensi</span></span></a>
 {{if can .Role "template.manage"}}<a class="mega-link" href="/dms/categories"><span class="mega-icon">🏷</span><span class="mega-text"><strong>Kategori</strong><span>Klasifikasi arsip</span></span></a>
 <a class="mega-link" href="/dms/checklists"><span class="mega-icon">☑</span><span class="mega-text"><strong>Checklist</strong><span>Syarat layanan</span></span></a>{{end}}
 </div>
-<a class="mega-feature" href="/dms/search"><span class="mega-feature-icon">🔍</span><span class="mega-feature-title">Cari dokumen cepat</span><span class="mega-feature-text">OCR + full-text + filter kategori. Shortcut: Ctrl K.</span><span class="mega-feature-cta">Buka pencarian →</span></a>
+<a class="mega-feature" href="/dms/search"><span class="mega-feature-icon">🔍</span><span class="mega-feature-title">Cari dokumen cepat</span><span class="mega-feature-text">OCR + telusur teks penuh + filter kategori. Pintasan: Ctrl K.</span><span class="mega-feature-cta">Buka pencarian →</span></a>
 </div></div></li>
 {{if can .Role "client.view"}}<li class="nav-item dropdown"><a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">👥<span>Klien</span></a>
 <ul class="dropdown-menu nav-dropdown"><li class="dd-heading">Manajemen klien</li>
@@ -242,6 +268,7 @@
 </div>
 <script src="/assets/vendor/tabler.min.js"></script>
 <script src="/assets/notarius/ui.js"></script>
+<script src="/assets/notarius/data-actions.js"></script>
 <script>
 (function(){
 /* Aktif ala Tillora: pill gradient pada parent + item aktif */

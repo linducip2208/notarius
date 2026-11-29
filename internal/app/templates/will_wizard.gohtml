@@ -1,5 +1,5 @@
 {{define "wasiat_wizard"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/requests/{{.Data.Req.ID}}">Permohonan #{{.Data.Req.ID}}</a></li><li class="breadcrumb-item active">Wizard Wasiat</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/requests/{{.Data.Req.ID}}">Permohonan #{{.Data.Req.ID}}</a></li><li class="breadcrumb-item active">Wizard Wasiat</li></ol></nav>
 <div class="alert alert-warning">Data wasiat bersifat <strong>terbatas</strong> — hanya notaris, notaris pengganti, dan auditor. Jangan tampilkan ke pihak selain pewasiat/ahli waris yang berhak.</div>
 <div class="card mb-3"><div class="card-body">
 <h3 class="card-title">Wizard Wasiat — {{.Data.Req.Title}} ({{.Data.CheckDone}}/{{.Data.CheckTotal}} syarat)</h3>
@@ -19,10 +19,10 @@
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">2 · Ahli Waris &amp; Objek</h3></div>
 <div class="card-body">
 <p class="small mb-2">Checklist WASIAT ({{.Data.CheckDone}}/{{.Data.CheckTotal}}): KTP pewasiat + daftar ahli waris, objek wasiat + 2 saksi (dicatat saat pengesahan).</p>
-{{range .Data.Checklist}}<form method="post" action="/requests/{{$.Data.Req.ID}}/checklist" class="d-flex gap-1 align-items-center mb-1">{{template "csrf" $}}<input type="hidden" name="item_id" value="{{.ID}}"/><span class="small flex-fill">{{if eq .Status "VERIFIED"}}✅{{else if eq .Status "RECEIVED"}}📥{{else}}⬜{{end}} {{.Label}}</span><select class="form-select form-select-sm" name="status" style="max-width:130px"><option value="RECEIVED">RECEIVED</option><option value="VERIFIED">VERIFIED</option><option value="MISSING">MISSING</option></select><button class="btn btn-sm btn-outline-primary" type="submit">OK</button></form>{{else}}<p class="text-secondary small mb-0">Belum ada checklist untuk permohonan ini — pasang paket standar via <code>/dms/checklists → ⚡ Pasang Standar</code> (paket WASIAT).</p>{{end}}
+{{range .Data.Checklist}}<form method="post" action="/requests/{{$.Data.Req.ID}}/checklist" class="d-flex gap-1 align-items-center mb-1">{{template "csrf" $}}<input type="hidden" name="item_id" value="{{.ID}}"/><span class="small flex-fill">{{if eq .Status "VERIFIED"}}✅{{else if eq .Status "RECEIVED"}}📥{{else}}⬜{{end}} {{.Label}}</span><select class="form-select form-select-sm" name="status" style="max-width:130px"><option value="RECEIVED">RECEIVED</option><option value="VERIFIED">VERIFIED</option><option value="MISSING">MISSING</option></select><button class="btn btn-sm btn-outline-primary" type="submit">Simpan</button></form>{{else}}<p class="text-secondary small mb-0">Belum ada checklist untuk permohonan ini — pasang paket standar via <code>/dms/checklists → ⚡ Pasang Standar</code> (paket WASIAT).</p>{{end}}
 </div></div>
 </div><div class="col-md-6">
-<div class="card mb-3"><div class="card-header"><h3 class="card-title">3 · Review &amp; Daftar Wasiat</h3></div>
+<div class="card mb-3"><div class="card-header"><h3 class="card-title">3 · Tinjau &amp; Daftar Wasiat</h3></div>
 <div class="card-body">{{range .Data.Wills}}<div class="small mb-1"><strong>#{{.ID}}</strong> {{.ClientName}} · {{if .RegisterNo}}{{.RegisterNo}}{{else}}<span class="text-secondary">tanpa nomor register</span>{{end}} · <span class="badge bg-yellow-lt">{{.Status}}</span></div>{{else}}<p class="text-secondary small mb-0">Belum ada wasiat tertaut (klien sama / draf akta permohonan ini). Daftarkan lewat langkah 1 di atas.</p>{{end}}
 <hr/>
 <p class="small mb-2">Butuh draf akta? Buat draf berjenis <strong>Will</strong> tertaut permohonan ini via <code>POST /deeds</code>:</p>

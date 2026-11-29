@@ -1,5 +1,5 @@
 {{define "dms_fields"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Field Kustom</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Field Kustom</li></ol></nav>
 <p class="text-secondary">Skema metadata per kantor. Tipe tervalidasi server; nilai wajib dicek saat isi.</p>
 <div class="card mb-3" id="field-baru"><div class="card-header"><h3 class="card-title">Field baru</h3></div>
 <form method="post" action="/dms/fields"><div class="card-body row">{{template "csrf" .}}
@@ -16,7 +16,7 @@
 {{template "page_close" .}}{{end}}
 
 {{define "dms_compare"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item"><a href="/documents/{{.Data.ID}}">#{{.Data.ID}}</a></li><li class="breadcrumb-item active">Bandingkan</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item"><a href="/documents/{{.Data.ID}}" title="Buka detail dokumen">Detail dokumen #{{.Data.ID}}</a></li><li class="breadcrumb-item active">Bandingkan</li></ol></nav>
 <form method="get" action="/documents/{{.Data.ID}}/compare"><div class="card mb-3"><div class="card-body d-flex gap-2 align-items-end flex-wrap">
 <div><label class="form-label">Versi A</label><select class="form-select" name="a">{{range .Data.Vers}}<option value="{{.No}}"{{if eq $.Data.A (printf "%d" .No)}} selected{{end}}>v{{.No}} — {{.Note}}</option>{{end}}</select></div>
 <div><label class="form-label">Versi B</label><select class="form-select" name="b">{{range .Data.Vers}}<option value="{{.No}}"{{if eq $.Data.B (printf "%d" .No)}} selected{{end}}>v{{.No}} — {{.Note}}</option>{{end}}</select></div>
@@ -29,22 +29,22 @@
 {{template "page_close" .}}{{end}}
 
 {{define "dms_chain"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Rantai Persetujuan</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Rantai Persetujuan</li></ol></nav>
 <p class="text-secondary">Urutan peran yang harus menyetujui sebelum berkas bisa FINAL/APPROVED. Kosong = tanpa gate.</p>
 <div class="card"><div class="card-header"><h3 class="card-title">Rantai aktif</h3></div>
 <div class="card-body">{{range .Data.Chain}}<div class="mb-1">Langkah {{.Order}}: <span class="badge bg-blue-lt">{{.Role}}</span></div>{{else}}<p class="text-secondary">Belum ada rantai — semua pengguna staf dapat memindahkan workflow. <a href="#rantai-baru">Atur rantai ↓</a></p>{{end}}</div>
 <form method="post" action="/dms/chain" id="rantai-baru"><div class="card-body border-top row">{{template "csrf" .}}
-<div class="col-md-2 mb-2"><label class="form-label">Langkah 1</label><select class="form-select" name="role1"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option><option>auditor</option></select></div>
-<div class="col-md-2 mb-2"><label class="form-label">Langkah 2</label><select class="form-select" name="role2"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option><option>auditor</option></select></div>
-<div class="col-md-2 mb-2"><label class="form-label">Langkah 3</label><select class="form-select" name="role3"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option><option>auditor</option></select></div>
-<div class="col-md-2 mb-2"><label class="form-label">Langkah 4</label><select class="form-select" name="role4"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option><option>auditor</option></select></div>
-<div class="col-md-2 mb-2"><label class="form-label">Langkah 5</label><select class="form-select" name="role5"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option><option>auditor</option></select></div>
+<div class="col-md-2 mb-2"><label class="form-label">Langkah 1</label><select class="form-select" name="role1"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option></select></div>
+<div class="col-md-2 mb-2"><label class="form-label">Langkah 2</label><select class="form-select" name="role2"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option></select></div>
+<div class="col-md-2 mb-2"><label class="form-label">Langkah 3</label><select class="form-select" name="role3"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option></select></div>
+<div class="col-md-2 mb-2"><label class="form-label">Langkah 4</label><select class="form-select" name="role4"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option></select></div>
+<div class="col-md-2 mb-2"><label class="form-label">Langkah 5</label><select class="form-select" name="role5"><option value="">— kosong —</option><option>staff</option><option>doc_operator</option><option>finance</option><option>notary</option><option>substitute_notary</option><option>office_admin</option></select></div>
 <div class="col-12 text-end"><button class="btn btn-primary" type="submit">Simpan Rantai</button></div>
 </div></form></div>
 {{template "page_close" .}}{{end}}
 
 {{define "dms_preview_wm"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item"><a href="/documents/{{.Data.ID}}">#{{.Data.ID}}</a></li><li class="breadcrumb-item active">Pratinjau Berwatermark</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item"><a href="/documents/{{.Data.ID}}" title="Buka detail dokumen">Detail dokumen #{{.Data.ID}}</a></li><li class="breadcrumb-item active">Pratinjau Bertanda Air</li></ol></nav>
 <p class="text-secondary">Watermark tampil di layar + tercatat di audit akses. Bukan watermark permanen pada berkas.</p>
 <div class="card"><div class="card-body">
 <div style="position:relative;border:1px solid #e5e9f0;border-radius:10px;overflow:hidden;min-height:420px;display:flex;align-items:center;justify-content:center;background:#f8fafc">
@@ -56,7 +56,7 @@
 {{template "page_close" .}}{{end}}
 
 {{define "dms_search_adv"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Pencarian Lanjutan</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Pencarian Lanjutan</li></ol></nav>
 <div class="card mb-3"><form method="get" action="/dms/search/adv"><div class="card-body row">
 <div class="col-md-4 mb-2"><input class="form-control" name="q" value="{{.Data.Q}}" placeholder="Teks / nama / nomor"/></div>
 <div class="col-md-2 mb-2"><select class="form-select" name="wf"><option value="">Workflow: semua</option><option>RECEIVED</option><option>CLASSIFICATION</option><option>ADMIN_REVIEW</option><option>VERIFICATION</option><option>REVISION_REQUIRED</option><option>APPROVAL</option><option>APPROVED</option><option>FINALIZED</option><option>ARCHIVED</option><option>REJECTED</option></select></div>

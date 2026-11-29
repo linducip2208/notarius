@@ -1,5 +1,5 @@
 {{define "requests"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item active">Permohonan Layanan</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item active">Permohonan Layanan</li></ol></nav>
 {{if .Data.ClientName}}<div class="alert alert-info">Filter klien: <strong>{{.Data.ClientName}}</strong> <a href="/requests">✕ tampilkan semua</a></div>{{end}}
 <div class="card mb-3" id="buat"><div class="card-header"><h3 class="card-title">Permohonan Baru — pilih layanan, form menyesuaikan</h3></div>
 <form method="post" action="/requests" id="reqform"><div class="card-body row">{{template "csrf" .}}
@@ -59,22 +59,25 @@ document.getElementById('f_autotitle').addEventListener('click',function(){
 });
 })();</script>
 </div>
+{{if .Data.Workload}}<div class="card mb-3"><div class="card-header"><h3 class="card-title">Beban Kerja Petugas</h3><span class="ms-auto text-secondary small">aktif / total permohonan</span></div>
+<div class="table-responsive"><table class="table card-table table-sm mb-0"><thead><tr><th>Petugas</th><th class="text-end">Aktif</th><th class="text-end">Total</th></tr></thead>
+<tbody>{{range .Data.Workload}}<tr><td>{{.Name}}</td><td class="text-end">{{.Active}}</td><td class="text-end">{{.Total}}</td></tr>{{end}}</tbody></table></div></div>{{end}}
 <div class="card"><div class="card-header"><h3 class="card-title">Daftar Permohonan</h3></div>
 <form method="get" action="/requests"><div class="card-body border-bottom d-flex gap-2 flex-wrap align-items-end">
 {{if .Data.ClientID}}<input type="hidden" name="client" value="{{.Data.ClientID}}"/>{{end}}
 <div><label class="form-label">Status</label><select class="form-select" name="status"><option value=""{{if not .Data.St}} selected{{end}}>Semua</option><option value="DRAFT"{{if eq .Data.St "DRAFT"}} selected{{end}}>DRAFT</option><option value="SUBMITTED"{{if eq .Data.St "SUBMITTED"}} selected{{end}}>SUBMITTED</option><option value="IN_REVIEW"{{if eq .Data.St "IN_REVIEW"}} selected{{end}}>IN_REVIEW</option><option value="NEED_DOCS"{{if eq .Data.St "NEED_DOCS"}} selected{{end}}>NEED_DOCS</option><option value="APPROVED"{{if eq .Data.St "APPROVED"}} selected{{end}}>APPROVED</option><option value="IN_PROGRESS"{{if eq .Data.St "IN_PROGRESS"}} selected{{end}}>IN_PROGRESS</option><option value="COMPLETED"{{if eq .Data.St "COMPLETED"}} selected{{end}}>COMPLETED</option><option value="REJECTED"{{if eq .Data.St "REJECTED"}} selected{{end}}>REJECTED</option><option value="CANCELLED"{{if eq .Data.St "CANCELLED"}} selected{{end}}>CANCELLED</option></select></div>
-<div class="d-flex gap-2"><button class="btn btn-primary" type="submit">Filter</button>{{if .Data.ClientID}}<a class="btn btn-ghost-secondary" href="/requests?client={{.Data.ClientID}}">Reset</a>{{else}}<a class="btn btn-ghost-secondary" href="/requests">Reset</a>{{end}}</div>
+<div class="d-flex gap-2"><button class="btn btn-primary" type="submit">Filter</button><a class="btn {{if .Data.Mine}}btn-primary{{else}}btn-outline-primary{{end}}" href="/requests?assigned=me">Tugas Saya</a>{{if .Data.ClientID}}<a class="btn btn-ghost-secondary" href="/requests?client={{.Data.ClientID}}">Reset</a>{{else}}<a class="btn btn-ghost-secondary" href="/requests">Reset</a>{{end}}</div>
 </div></form>
-<div class="table-responsive"><table class="table card-table table-vcenter"><thead><tr><th>ID</th><th>Judul</th><th>Klien</th><th>Layanan</th><th>Status</th><th>Aksi</th></tr></thead>
-<tbody>{{range .Data.Requests}}<tr><td><a href="/requests/{{.ID}}">{{.ID}}</a></td><td><a href="/requests/{{.ID}}">{{.Title}}</a></td><td>{{.ClientName}}</td><td>{{.Service}}</td><td><span class="badge bg-blue-lt">{{.Status}}</span></td>
+<div class="table-responsive"><table class="table card-table table-vcenter"><thead><tr><th>ID</th><th>Judul</th><th>Klien</th><th>Layanan</th><th>Petugas</th><th>Status</th><th>Aksi</th></tr></thead>
+<tbody>{{range .Data.Requests}}<tr><td><a href="/requests/{{.ID}}">{{.ID}}</a></td><td><a href="/requests/{{.ID}}">{{.Title}}</a></td><td>{{.ClientName}}</td><td>{{.Service}}</td><td>{{if .AssigneeName}}{{.AssigneeName}}{{else}}<span class="text-secondary">—</span>{{end}}</td><td><span class="badge bg-blue-lt">{{.Status}}</span></td>
 <td><form method="post" action="/requests/{{.ID}}/move" class="d-flex gap-1 flex-wrap">{{template "csrf" $}}
 <select class="form-select form-select-sm" name="to"><option value="SUBMITTED">SUBMITTED</option><option value="IN_REVIEW">IN_REVIEW</option><option value="NEED_DOCS">NEED_DOCS</option><option value="APPROVED">APPROVED</option><option value="IN_PROGRESS">IN_PROGRESS</option><option value="COMPLETED">COMPLETED</option><option value="REJECTED">REJECTED</option><option value="CANCELLED">CANCELLED</option></select>
-<button class="btn btn-sm btn-primary" type="submit">OK</button></form></td></tr>
-{{else}}<tr><td colspan="6" class="text-center text-secondary py-4">Belum ada permohonan. <a href="#buat">Buat permohonan pertama ↑</a></td></tr>{{end}}</tbody></table></div></div>
+<button class="btn btn-sm btn-primary" type="submit">Simpan</button></form></td></tr>
+{{else}}<tr><td colspan="7" class="text-center text-secondary py-4">Belum ada permohonan. <a href="#buat">Buat permohonan pertama ↑</a></td></tr>{{end}}</tbody></table></div></div>
 {{template "page_close" .}}{{end}}
 
 {{define "deeds"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item active">Akta</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item active">Akta</li></ol></nav>
 <div class="card mb-3"><div class="row g-0 align-items-center"><div class="col"><div class="card-body"><h3 class="card-title mb-1">Workflow Akta</h3><p class="text-secondary mb-0">Draf berversi dari template terapproved hingga pengesahan + repertorium.</p></div></div><div class="col-auto d-none d-md-block"><img src="/assets/landing/notarius-feat-akta.jpg" alt="Pengesahan akta" style="object-fit:cover;height:110px;width:220px;border-radius:0 8px 8px 0"/></div></div></div>
 <div class="card mb-3" id="buat-draf"><div class="card-header"><h3 class="card-title">Draf Akta Baru (dari template terapproved)</h3></div>
 <form method="post" action="/deeds">{{template "csrf" .}}<div class="card-body row">
@@ -92,18 +95,18 @@ document.getElementById('f_autotitle').addEventListener('click',function(){
 <div class="col-md-2">{{if or .Data.St .Data.Kind}}<a class="btn btn-ghost-secondary w-100" href="/deeds">Reset</a>{{end}}</div>
 </div></form></div>
 <div class="card"><div class="card-header"><h3 class="card-title">Daftar Akta</h3><span class="ms-auto text-secondary small">semua draft bisa preview langsung</span></div>
-<div class="table-responsive"><table class="table card-table table-vcenter"><thead><tr><th>ID</th><th>Nomor</th><th>Judul + Preview</th><th>Jenis</th><th>Status</th><th>Ver</th><th>Terkunci</th><th>Ekspor</th><th>Aksi</th></tr></thead>
+<div class="table-responsive"><table class="table card-table table-vcenter"><thead><tr><th>ID</th><th>Nomor</th><th>Judul + Pratinjau</th><th>Jenis</th><th>Status</th><th>Ver</th><th>Terkunci</th><th>Ekspor</th><th>Aksi</th></tr></thead>
 <tbody>{{range .Data.Deeds}}<tr><td><a href="/deeds/{{.ID}}">{{.ID}}</a></td><td>{{.Number}}</td><td><a href="/deeds/{{.ID}}">{{.Title}}</a>
-<details><summary class="text-primary" style="cursor:pointer">👁 Preview</summary><div class="p-2 bg-light border rounded small mt-1" style="white-space:pre-wrap;max-height:180px;overflow:auto">{{plaintext .Preview}}</div>
-<div class="d-flex gap-1 mt-1"><a class="btn btn-sm btn-outline-primary" href="/deeds/{{.ID}}">Buka</a><a class="btn btn-sm btn-ghost-secondary" href="/deeds/{{.ID}}#deedform">Edit</a></div></details></td><td>{{.Kind}}</td><td><span class="badge bg-green-lt">{{.Status}}</span></td><td>{{.Version}}</td><td>{{.Locked}}</td><td><div class="d-flex gap-1"><a class="btn btn-sm btn-ghost-primary" href="/deeds/{{.ID}}/pdf">PDF</a><a class="btn btn-sm btn-ghost-primary" href="/deeds/{{.ID}}/docx">DOCX</a></div></td>
-<td><div class="d-flex gap-1"><form method="post" action="/deeds/{{.ID}}/review">{{template "csrf" $}}<button class="btn btn-sm btn-outline-primary" type="submit" title="Kirim ke review notaris">Review</button></form><a class="btn btn-sm btn-success" href="/deeds/{{.ID}}">Proses di detail →</a></div></td></tr>
+<details><summary class="text-primary" style="cursor:pointer">👁 Pratinjau</summary><div class="p-2 bg-light border rounded small mt-1" style="white-space:pre-wrap;max-height:180px;overflow:auto">{{plaintext .Preview}}</div>
+<div class="d-flex gap-1 mt-1"><a class="btn btn-sm btn-outline-primary" href="/deeds/{{.ID}}">Buka</a><a class="btn btn-sm btn-ghost-secondary" href="/deeds/{{.ID}}#deedform">Ubah</a></div></details></td><td>{{.Kind}}</td><td><span class="badge bg-green-lt">{{.Status}}</span></td><td>{{.Version}}</td><td>{{.Locked}}</td><td><div class="d-flex gap-1"><a class="btn btn-sm btn-ghost-primary" href="/deeds/{{.ID}}/pdf">PDF</a><a class="btn btn-sm btn-ghost-primary" href="/deeds/{{.ID}}/docx">DOCX</a></div></td>
+<td><div class="d-flex gap-1"><form method="post" action="/deeds/{{.ID}}/review">{{template "csrf" $}}<button class="btn btn-sm btn-outline-primary" type="submit" title="Kirim ke tinjauan notaris">Tinjau</button></form><a class="btn btn-sm btn-success" href="/deeds/{{.ID}}">Proses di detail →</a></div></td></tr>
 {{else}}<tr><td colspan="9" class="text-center text-secondary py-4">Belum ada akta. <a href="#buat-draf">Buat draf di atas ↑</a></td></tr>{{end}}</tbody></table></div></div>
 {{template "page_close" .}}{{end}}
 
 {{define "repertorium"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item active">Buku Repertorium</li></ol></nav>
-<div class="card mb-3"><div class="row g-0 align-items-center"><div class="col"><div class="card-body"><h3 class="card-title mb-1">Repertorium Digital</h3><p class="text-secondary mb-0">Nomor unik per kantor, terisi otomatis saat akta disahkan.</p></div></div><div class="col-auto d-none d-md-block"><img src="/assets/landing/notarius-feat-repertorium.jpg" alt="Arsip repertorium" style="object-fit:cover;height:110px;width:220px;border-radius:0 8px 8px 0"/></div></div></div>
-<div class="card"><div class="card-header d-flex justify-content-between align-items-center"><h3 class="card-title">Buku Repertorium</h3><div class="d-flex gap-2 no-print"><a class="btn btn-outline-primary" href="/repertorium/export?year={{.Data.Year}}&month={{.Data.Month}}&q={{.Data.Q}}">Ekspor CSV</a><button class="btn btn-primary" type="button" onclick="window.print()">Cetak</button></div></div>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item active">Buku Repertorium</li></ol></nav>
+<div class="card mb-3"><div class="row g-0 align-items-center"><div class="col"><div class="card-body"><h2 class="card-title mb-1">Repertorium Digital</h2><p class="text-secondary mb-0">Nomor unik per kantor, terisi otomatis saat akta disahkan.</p></div></div><div class="col-auto d-none d-md-block"><img src="/assets/landing/notarius-feat-repertorium.jpg" alt="Arsip repertorium" style="object-fit:cover;height:110px;width:220px;border-radius:0 8px 8px 0"/></div></div></div>
+<div class="card"><div class="card-header d-flex justify-content-between align-items-center"><h3 class="card-title">Buku Repertorium</h3><div class="d-flex gap-2 no-print"><a class="btn btn-outline-primary" href="/repertorium/export?year={{.Data.Year}}&month={{.Data.Month}}&q={{.Data.Q}}">Ekspor CSV</a><button class="btn btn-primary" type="button" data-action="print">Cetak</button></div></div>
 <form method="get" action="/repertorium"><div class="card-body border-bottom d-flex gap-2 flex-wrap no-print">
 <input class="form-control" style="max-width:120px" name="year" placeholder="Tahun" value="{{.Data.Year}}"/>
 <input class="form-control" style="max-width:120px" name="month" placeholder="Bulan" value="{{.Data.Month}}"/>
@@ -127,12 +130,12 @@ document.getElementById('f_autotitle').addEventListener('click',function(){
 <div class="card"><div class="card-header"><h3 class="card-title">Arsip Protokol Notaris</h3></div>
 <div class="table-responsive"><table class="table card-table table-vcenter"><thead><tr><th>Bendel</th><th>Tahun</th><th>Referensi minuta</th><th>Lokasi</th><th>Status</th><th>Penanggung jawab</th><th>Ubah</th></tr></thead>
 <tbody>{{range .Data.Rows}}<tr><td>{{.Bundle}}</td><td>{{.Year}}</td><td>{{.Ref}}</td><td>{{.Loc}}</td><td><span class="badge {{if eq .Status "IN_STORAGE"}}bg-green-lt{{else}}bg-yellow-lt{{end}}">{{.Status}}</span></td><td>{{.Hold}}</td>
-<td><form method="post" action="/protocols/{{.ID}}/status" class="d-flex gap-1">{{template "csrf" $}}<select class="form-select form-select-sm" name="location_id"><option value="">Lokasi…</option>{{range $.Data.Locs}}<option value="{{.ID}}">{{.Code}} {{.Room}}/{{.Shelf}}/{{.Box}}</option>{{end}}</select><select class="form-select form-select-sm" name="status"><option>IN_STORAGE</option><option>OUT</option><option>RETURNED</option></select><input class="form-control form-control-sm" name="holder" placeholder="Penanggung jawab" style="max-width:120px"/><button class="btn btn-sm btn-outline-primary" type="submit">OK</button></form></td></tr>
+<td><form method="post" action="/protocols/{{.ID}}/status" class="d-flex gap-1">{{template "csrf" $}}<select class="form-select form-select-sm" name="location_id"><option value="">Lokasi…</option>{{range $.Data.Locs}}<option value="{{.ID}}">{{.Code}} {{.Room}}/{{.Shelf}}/{{.Box}}</option>{{end}}</select><select class="form-select form-select-sm" name="status"><option>IN_STORAGE</option><option>OUT</option><option>RETURNED</option></select><input class="form-control form-control-sm" name="holder" placeholder="Penanggung jawab" style="max-width:120px"/><button class="btn btn-sm btn-outline-primary" type="submit">Simpan</button></form></td></tr>
 {{else}}<tr><td colspan="7" class="text-center text-secondary py-4">Belum ada bendel protokol.</td></tr>{{end}}</tbody></table></div></div>
 {{template "page_close" .}}{{end}}
 
 {{define "ppat"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item active">Register PPAT</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item active">Register PPAT</li></ol></nav>
 <div class="alert alert-info">Buku PPAT <strong>terpisah</strong> dari Repertorium Notaris — 1 kantor Notaris-PPAT memegang 2 buku. Alur: DRAFT_AKTA → AKTA_JADI → LAPOR_BPN → SERTIFIKAT_TERBIT.</div>
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">Akta Tanah Baru</h3></div>
 <form method="post" action="/ppat"><div class="card-body row">{{template "csrf" .}}
@@ -147,7 +150,7 @@ document.getElementById('f_autotitle').addEventListener('click',function(){
 <div class="col-md-3 mb-2"><input class="form-control" name="objek_lokasi" placeholder="Lokasi objek"/></div>
 <div class="col-md-2 mb-2"><button class="btn btn-primary w-100" type="submit">Catat</button></div>
 </div></form></div>
-<div class="card"><div class="card-header"><h3 class="card-title">Buku Register PPAT</h3><div class="ms-auto no-print"><button class="btn btn-sm btn-outline-primary" onclick="window.print()">Cetak</button></div></div>
+<div class="card"><div class="card-header"><h3 class="card-title">Buku Register PPAT</h3><div class="ms-auto no-print"><button class="btn btn-sm btn-outline-primary" data-action="print">Cetak</button></div></div>
 <div class="table-responsive"><table class="table card-table table-vcenter"><thead><tr><th>No. Akta</th><th>Tanggal</th><th>Jenis</th><th>Para pihak</th><th>Objek</th><th>Status</th><th>Bukti BPN</th><th class="no-print">Maju</th></tr></thead>
 <tbody>{{range .Data.Rows}}<tr><td><strong>{{.No}}</strong>{{if gt .DeedID 0}} <a class="text-secondary small" href="/deeds/{{.DeedID}}">#draf</a>{{end}}</td><td>{{.Date}}</td><td><span class="badge bg-blue-lt">{{.Jenis}}</span></td><td class="small">{{.Penjual}} → {{.Pembeli}}</td><td class="small">{{.Objek}}</td><td><span class="badge {{if eq .Status "SERTIFIKAT_TERBIT"}}bg-green-lt{{else}}bg-yellow-lt{{end}}">{{.Status}}</span>{{if .Overdue}} <span class="badge bg-red-lt" title="Jatuh tempo resi = tanggal lapor BPN + 14 hari">resi lewat {{.Days}} hr</span>{{else if .Warn}} <span class="badge bg-yellow-lt" title="Jatuh tempo resi = tanggal lapor BPN + 14 hari">jatuh tempo {{.DueIn}} hari</span>{{end}}</td><td class="small">{{.BPN}}</td>
 <td class="no-print">{{if ne .Status "SERTIFIKAT_TERBIT"}}<form method="post" action="/ppat/{{.ID}}/advance" class="d-flex gap-1">{{template "csrf" $}}<input class="form-control form-control-sm" name="bpn_receipt" placeholder="No. resi BPN" style="max-width:120px"/>{{if eq .Status "AKTA_JADI"}}<input class="form-control form-control-sm" type="date" name="bpn_date" title="Tanggal lapor BPN (opsional, default hari ini)" style="max-width:130px"/>{{end}}<button class="btn btn-sm btn-success" type="submit">Maju →</button></form>{{else}}<span class="text-success">✓</span>{{end}} <a class="btn btn-sm btn-ghost-secondary" href="/ppat/{{.ID}}/blanko" target="_blank" title="Cetak konsep blanko untuk disalin ke formulir resmi BPN">Blanko</a></td></tr>
@@ -181,6 +184,6 @@ document.getElementById('f_autotitle').addEventListener('click',function(){
 <div class="col-6"><br/><br/><br/>( {{.Data.D.Pembeli}} )<br/>Pihak Kedua</div>
 </div>
 <div class="text-center mt-4"><br/><br/>( PPAT )<br/>Tanda tangan &amp; stempel</div>
-<div class="no-print mt-4 d-flex gap-2"><button class="btn btn-primary" onclick="window.print()">Cetak Konsep</button><a class="btn btn-outline-primary" href="/ppat">Kembali ke Register PPAT</a></div>
+<div class="no-print mt-4 d-flex gap-2"><button class="btn btn-primary" data-action="print">Cetak Konsep</button><a class="btn btn-outline-primary" href="/ppat">Kembali ke Register PPAT</a></div>
 </main>
 </body></html>{{end}}

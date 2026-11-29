@@ -48,32 +48,36 @@ func remoteIP(r *http.Request) net.IP {
 	return net.ParseIP(strings.TrimSpace(host))
 }
 
-func fromTrustedProxy(r *http.Request) bool {
-	rip := remoteIP(r)
-	if rip == nil {
+func isTrustedIP(ip net.IP) bool {
+	if ip == nil {
 		return false
 	}
 	trustedMu.RLock()
 	defer trustedMu.RUnlock()
-	for _, ip := range trustedIPs {
-		if ip.Equal(rip) {
+	for _, t := range trustedIPs {
+		if t.Equal(ip) {
 			return true
 		}
 	}
 	for _, n := range trustedNets {
-		if n.Contains(rip) {
+		if n.Contains(ip) {
 			return true
 		}
 	}
 	return false
 }
 
+func fromTrustedProxy(r *http.Request) bool {
+	return isTrustedIP(remoteIP(r))
+}
+
 // RateLimiter is a simple per-IP token bucket for sensitive endpoints (login).
 type RateLimiter struct {
-	mu     sync.Mutex
-	hits   map[string][]time.Time
-	max    int
-	window time.Duration
+	mu        sync.Mutex
+	hits      map[string][]time.Time
+	max       int
+	window    time.Duration
+	lastSweep time.Time
 }
 
 func NewRateLimiter(max int, window time.Duration) *RateLimiter {
@@ -82,22 +86,40 @@ func NewRateLimiter(max int, window time.Duration) *RateLimiter {
 
 // clientIP extracts the host part (no port), honoring X-Forwarded-For
 // ONLY when the direct peer is an explicitly trusted proxy.
+//
+// XFF is a chain: "client, proxy1, proxy2". Trusted proxies may APPEND to
+// it, so the leftmost value is attacker-controlled. Walk from right to left
+// and stop at the first hop that is not a trusted proxy; that hop is the
+// real client. This stops rate-limit bypass by forged leftmost entries.
 func clientIP(r *http.Request) string {
-	if fromTrustedProxy(r) {
-		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-			// Leftmost = original client; take first valid IP.
-			for _, part := range strings.Split(fwd, ",") {
-				if ip := strings.TrimSpace(part); ip != "" {
-					return ip
-				}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if !fromTrustedProxy(r) {
+		return strings.TrimSpace(host)
+	}
+	chain := []string{}
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		for _, part := range strings.Split(fwd, ",") {
+			p := strings.TrimSpace(part)
+			if p != "" {
+				chain = append(chain, p)
 			}
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	// The direct peer is the last trusted hop; prefer the nearest untrusted
+	// hop to its left. If every entry is trusted, fall back to the peer.
+	for i := len(chain) - 1; i >= 0; i-- {
+		candidate := strings.TrimSpace(chain[i])
+		if net.ParseIP(candidate) == nil {
+			continue
+		}
+		if !isTrustedIP(net.ParseIP(candidate)) {
+			return candidate
+		}
 	}
-	return host
+	return strings.TrimSpace(host)
 }
 
 // Limit rejects with 429 when IP exceeds max requests per window.
@@ -106,6 +128,24 @@ func (l *RateLimiter) Limit(next http.Handler) http.Handler {
 		ip := clientIP(r)
 		now := time.Now()
 		l.mu.Lock()
+		// Without a sweep the per-IP map grows for every scanner/bot forever.
+		// Sweep at most once a minute (or when the map is large).
+		if now.Sub(l.lastSweep) > time.Minute || len(l.hits) > 4096 {
+			for k, list := range l.hits {
+				keep := list[:0]
+				for _, t := range list {
+					if now.Sub(t) < l.window {
+						keep = append(keep, t)
+					}
+				}
+				if len(keep) == 0 {
+					delete(l.hits, k)
+				} else {
+					l.hits[k] = keep
+				}
+			}
+			l.lastSweep = now
+		}
 		recent := l.hits[ip][:0]
 		for _, t := range l.hits[ip] {
 			if now.Sub(t) < l.window {

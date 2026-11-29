@@ -398,10 +398,16 @@ func (s *Store) convertOnce(officeID, id int64, attempt int) (int64, bool, error
 		q.ValidUntil = due.String
 		// Kedaluwarsa otomatis: lewat valid_until => tandai EXPIRED, tolak konversi.
 		var past int
-		_ = tx.QueryRow(`SELECT ? < CURDATE()`, due.String).Scan(&past)
+		if err := tx.QueryRow(`SELECT ? < CURDATE()`, due.String).Scan(&past); err != nil {
+			return 0, false, err
+		}
 		if past == 1 {
-			_, _ = tx.Exec(`UPDATE quotations SET status='EXPIRED' WHERE id=?`, id)
-			_ = tx.Commit()
+			if _, err := tx.Exec(`UPDATE quotations SET status='EXPIRED' WHERE id=?`, id); err != nil {
+				return 0, false, err
+			}
+			if err := tx.Commit(); err != nil {
+				return 0, false, err
+			}
 			return 0, false, errors.New("penawaran sudah kedaluwarsa (ditandai EXPIRED)")
 		}
 	}

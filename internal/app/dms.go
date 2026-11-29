@@ -59,6 +59,36 @@ func (a *App) requireWrite(w http.ResponseWriter, r *http.Request) bool {
 	return a.requireStaff(w, r)
 }
 
+// requireDocManage guards operational DMS mutations (metadata, versions,
+// workflow, relations). PermViewClient alone is not enough: finance/auditor
+// may read documents but must never be able to declassify a RESTRICTED file
+// or replace its bytes.
+func (a *App) requireDocManage(w http.ResponseWriter, r *http.Request) bool {
+	if !a.requireWrite(w, r) {
+		return false
+	}
+	if !rbac.Has(mw.RoleOf(r), rbac.PermManageDocs) {
+		a.forbidden(w, r)
+		return false
+	}
+	return true
+}
+
+// requireFileClearance verifies the target file exists in this office and the
+// caller's role is cleared for its confidentiality level.
+func (a *App) requireFileClearance(w http.ResponseWriter, r *http.Request, id int64) bool {
+	var conf string
+	if err := a.db.QueryRow(`SELECT confidentiality FROM files WHERE id=? AND office_id=?`, id, a.officeOf(r)).Scan(&conf); err != nil {
+		http.NotFound(w, r)
+		return false
+	}
+	if !dmsCanSee(mw.RoleOf(r), conf) {
+		a.forbidden(w, r)
+		return false
+	}
+	return true
+}
+
 // ---- dashboard ----
 
 func (a *App) dmsDashboard(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +97,7 @@ func (a *App) dmsDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	office := a.officeOf(r)
 	st, _ := a.dms.Stats(office)
-	recent, _ := a.db.Query(`SELECT f.id, COALESCE(f.display_name,f.original_name), f.workflow_status, f.created_at
+	recent, _ := a.db.Query(`SELECT f.id, COALESCE(f.display_name,f.original_name), f.workflow_status, f.created_at, f.confidentiality
 		FROM files f WHERE f.office_id=? ORDER BY f.id DESC LIMIT 10`, office)
 	type row struct {
 		ID           int64
@@ -78,21 +108,37 @@ func (a *App) dmsDashboard(w http.ResponseWriter, r *http.Request) {
 		defer recent.Close()
 		for recent.Next() {
 			var x row
-			_ = recent.Scan(&x.ID, &x.Name, &x.WF, &x.At)
+			var conf string
+			_ = recent.Scan(&x.ID, &x.Name, &x.WF, &x.At, &conf)
+			if !dmsCanSee(mw.RoleOf(r), conf) {
+				continue
+			}
 			rows = append(rows, x)
 		}
 	}
 	dups, _ := a.dms.DuplicateCandidates(office)
 	exp, _ := a.dms.Expiring(office)
+	var expVisible []map[string]any
+	for _, e := range exp {
+		conf, _ := e["Conf"].(string)
+		if dmsCanSee(mw.RoleOf(r), conf) {
+			expVisible = append(expVisible, e)
+		}
+	}
+	exp = expVisible
 	jobs, _ := a.dms.OCRQueue(office)
-	pendWF, _ := a.db.Query(`SELECT id, COALESCE(display_name,original_name), workflow_status FROM files
+	pendWF, _ := a.db.Query(`SELECT id, COALESCE(display_name,original_name), workflow_status, confidentiality FROM files
 		WHERE office_id=? AND workflow_status IN ('ADMIN_REVIEW','VERIFICATION','APPROVAL') ORDER BY id DESC LIMIT 10`, office)
 	var pwf []row
 	if pendWF != nil {
 		defer pendWF.Close()
 		for pendWF.Next() {
 			var x row
-			_ = pendWF.Scan(&x.ID, &x.Name, &x.WF)
+			var conf string
+			_ = pendWF.Scan(&x.ID, &x.Name, &x.WF, &conf)
+			if !dmsCanSee(mw.RoleOf(r), conf) {
+				continue
+			}
 			pwf = append(pwf, x)
 		}
 	}
@@ -101,7 +147,7 @@ func (a *App) dmsDashboard(w http.ResponseWriter, r *http.Request) {
 	var quota, used int64
 	_ = a.db.QueryRow(`SELECT storage_quota_bytes FROM offices WHERE id=?`, office).Scan(&quota)
 	used = a.dms.StorageUsage(office)
-	a.render(w, r, "dms_dashboard", "DMS Overview", map[string]any{
+	a.render(w, r, "dms_dashboard", "Ringkasan DMS", map[string]any{
 		"Stats": st, "Recent": rows, "Dups": dups, "Expiring": exp, "Jobs": jobs, "PendingWF": pwf,
 		"WFStats": wfStats, "ByMIME": byMime, "Quota": quota, "Used": used,
 	})
@@ -212,7 +258,7 @@ func (a *App) dmsLibrary(w http.ResponseWriter, r *http.Request) {
 	qq := r.URL.Query()
 	qq.Del("page")
 	qs := qq.Encode()
-	a.render(w, r, "dms_library", "Document Library", map[string]any{
+	a.render(w, r, "dms_library", "Perpustakaan Dokumen", map[string]any{
 		"Docs": out, "Cats": cats, "Q": q.Get("q"), "Cat": cat,
 		"WF": wf, "VST": vst, "Conf": conf, "Fav": fav, "MIME": mime,
 		"From": q.Get("from"), "To": q.Get("to"), "Sort": sort,
@@ -245,8 +291,9 @@ func (a *App) dmsDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// RESTRICTED: metadata pun tidak boleh terlihat oleh peran tak berhak.
-	if m.Conf == "RESTRICTED" && !dmsCanSee(mw.RoleOf(r), m.Conf) {
+	// Confidentiality covers metadata too: if the role cannot open content
+	// at this level, it must not see the document's name/number either.
+	if !dmsCanSee(mw.RoleOf(r), m.Conf) {
 		a.forbidden(w, r)
 		return
 	}
@@ -302,6 +349,9 @@ func (a *App) dmsDetail(w http.ResponseWriter, r *http.Request) {
 		"M": m, "Vers": vers, "Rels": rels, "UsedIn": usedIn, "Timeline": tl, "Holds": holds,
 		"Hist": hist, "Access": alog, "OCRs": ocrs, "KKMembers": kkMembers, "Cats": cats, "Locs": locs,
 		"Fields": fields, "FieldVals": fvals, "CanSee": dmsCanSee(mw.RoleOf(r), m.Conf),
+		"CanManage":   rbac.Has(mw.RoleOf(r), rbac.PermManageDocs),
+		"CanVerify":   rbac.Has(mw.RoleOf(r), rbac.PermVerifyIdentity),
+		"CanApprove":  rbac.Has(mw.RoleOf(r), rbac.PermApproveDeed),
 		"ApprPending": pendingAppr, "ApprTotal": totalAppr,
 		"SugCatID": sugCatID, "SugCatName": sugCatName, "ShowSug": showSug, "ShowSugDash": showSugDash,
 	})
@@ -353,7 +403,15 @@ func (a *App) dmsUsedIn(officeID, fileID int64, canWill bool) []map[string]any {
 			case "request":
 				add("permohonan", rid, titleOf(`SELECT title FROM service_requests WHERE id=?`, rid), "/requests/"+strconv.FormatInt(rid, 10))
 			case "deed":
-				add("akta", rid, titleOf(`SELECT title FROM deed_drafts WHERE id=?`, rid), "/deeds/"+strconv.FormatInt(rid, 10))
+				q := `SELECT title FROM deed_drafts WHERE id=?`
+				if !canWill {
+					q += ` AND kind<>'Will'`
+				}
+				t := titleOf(q, rid)
+				if t == "" && !canWill {
+					t = "Akta #" + strconv.FormatInt(rid, 10) + " (terbatas)"
+				}
+				add("akta", rid, t, "/deeds/"+strconv.FormatInt(rid, 10))
 			case "invoice":
 				t := titleOf(`SELECT number FROM invoices WHERE id=?`, rid)
 				add("invoice", rid, t, "/invoices/"+strconv.FormatInt(rid, 10)+"/receipt")
@@ -392,7 +450,15 @@ func (a *App) dmsUsedIn(officeID, fileID int64, canWill bool) []map[string]any {
 		case "request":
 			add("permohonan", oid, titleOf(`SELECT title FROM service_requests WHERE id=?`, oid), "/requests/"+strconv.FormatInt(oid, 10))
 		case "deed":
-			add("akta", oid, titleOf(`SELECT title FROM deed_drafts WHERE id=?`, oid), "/deeds/"+strconv.FormatInt(oid, 10))
+			q := `SELECT title FROM deed_drafts WHERE id=?`
+			if !canWill {
+				q += ` AND kind<>'Will'`
+			}
+			t := titleOf(q, oid)
+			if t == "" && !canWill {
+				t = "Akta #" + strconv.FormatInt(oid, 10) + " (terbatas)"
+			}
+			add("akta", oid, t, "/deeds/"+strconv.FormatInt(oid, 10))
 		}
 	}
 	// 3) Tasks tertaut ke berkas (tasks.ref_type='file'). Tabel/kolom mungkin
@@ -452,7 +518,7 @@ func parseKKMembers(fields map[string]string) []map[string]string {
 }
 
 func (a *App) dmsSaveMeta(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
 	_ = r.ParseForm()
@@ -471,6 +537,18 @@ func (a *App) dmsSaveMeta(w http.ResponseWriter, r *http.Request) {
 	case "PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED":
 	default:
 		conf = "INTERNAL"
+	}
+	// A role may only change metadata it is cleared to read, and may not
+	// assign a level it cannot access. This stops staff (doc.manage) from
+	// declassifying CONFIDENTIAL/RESTRICTED files to read them.
+	var oldConf string
+	if err := a.db.QueryRow(`SELECT confidentiality FROM files WHERE id=? AND office_id=?`, id, a.officeOf(r)).Scan(&oldConf); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !a.canSeeDoc(r, oldConf) || !a.canSeeDoc(r, conf) {
+		a.forbidden(w, r)
+		return
 	}
 	_, err := a.db.Exec(`UPDATE files SET display_name=?, doc_number=?, category_id=?, doc_date=?, expiry_date=?, confidentiality=? WHERE id=? AND office_id=?`,
 		nullStrOpt(r.FormValue("display_name")), nullStrOpt(r.FormValue("doc_number")), cat,
@@ -557,10 +635,13 @@ func (a *App) dmsPreview(w http.ResponseWriter, r *http.Request) {
 // dmsScan runs an on-demand ClamAV INSTREAM scan (honest: needs CLAMAV_ADDR;
 // without daemon it reports unavailable, never "clean").
 func (a *App) dmsScan(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireWrite(w, r) {
 		return
 	}
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if !a.requireFileClearance(w, r, id) {
+		return
+	}
 	_, rc, err := a.uploads.Get(a.officeOf(r), id)
 	if err != nil {
 		http.NotFound(w, r)
@@ -609,11 +690,24 @@ func (a *App) previewOfficeText(m files.Meta, rc io.ReadCloser) (string, bool) {
 }
 
 func (a *App) dmsNewVersion(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
+	capRequestBody(w, r, 102<<20)
 	_ = r.ParseMultipartForm(100 << 20)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	// Verify the target document before writing bytes; otherwise an upload
+	// against another office's file id leaves an orphan temp row.
+	var targetOffice int64
+	var targetConf string
+	if err := a.db.QueryRow(`SELECT office_id, confidentiality FROM files WHERE id=?`, id).Scan(&targetOffice, &targetConf); err != nil || targetOffice != a.officeOf(r) {
+		http.NotFound(w, r)
+		return
+	}
+	if !dmsCanSee(mw.RoleOf(r), targetConf) {
+		a.forbidden(w, r)
+		return
+	}
 	f, hdr, err := r.FormFile("file")
 	if err != nil {
 		http.Error(w, "pilih file terlebih dahulu", http.StatusBadRequest)
@@ -629,17 +723,16 @@ func (a *App) dmsNewVersion(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	// Snapshot new binary as next version of the original, then drop the temp row.
+	// The temporary row exists only to carry the uploaded bytes into the
+	// version table; remove it on both success and failure.
+	defer func() { _, _ = a.db.Exec(`DELETE FROM files WHERE id=? AND office_id=?`, nid, a.officeOf(r)) }()
 	var ref, sha string
 	var size int64
-	_ = a.db.QueryRow(`SELECT ref, sha256, size_bytes FROM files WHERE id=?`, nid).Scan(&ref, &sha, &size)
-	if n, err := a.dms.AddVersion(a.officeOf(r), id, ref, sha, size, r.FormValue("note"), a.uid(r)); err != nil {
+	_ = a.db.QueryRow(`SELECT ref, sha256, size_bytes FROM files WHERE id=? AND office_id=?`, nid, a.officeOf(r)).Scan(&ref, &sha, &size)
+	if _, err := a.dms.AddVersion(a.officeOf(r), id, ref, sha, size, r.FormValue("note"), a.uid(r)); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
-	} else {
-		_ = n
 	}
-	_, _ = a.db.Exec(`DELETE FROM files WHERE id=?`, nid)
 	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "doc.version", Entity: "file", EntityID: strconv.FormatInt(id, 10), Detail: r.FormValue("note")})
 	http.Redirect(w, r, "/documents/"+strconv.FormatInt(id, 10)+"?flash=Versi+baru+tersimpan", http.StatusSeeOther)
 }
@@ -679,16 +772,19 @@ func (a *App) dmsDownloadVersion(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rc.Close()
 	a.dms.LogAccess(id, a.uid(r), "DOWNLOAD", clientIPOf(r), r.UserAgent())
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+name+"\"")
+	setDownloadHeaders(w, "", name)
 	_, _ = io.Copy(w, rc)
 }
 
 func (a *App) dmsRestoreVersion(w http.ResponseWriter, r *http.Request) {
-	if !a.requireWrite(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
 	_ = r.ParseForm()
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if !a.requireFileClearance(w, r, id) {
+		return
+	}
 	vn, _ := strconv.Atoi(chi.URLParam(r, "v"))
 	vers, err := a.dms.Versions(a.officeOf(r), id)
 	if err != nil {
@@ -717,11 +813,14 @@ func (a *App) dmsRestoreVersion(w http.ResponseWriter, r *http.Request) {
 // ---- workflow ----
 
 func (a *App) dmsMove(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
 	_ = r.ParseForm()
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if !a.requireFileClearance(w, r, id) {
+		return
+	}
 	to := r.FormValue("to")
 	// Rantai persetujuan bertingkat: siapkan langkah saat masuk APPROVAL;
 	// APPROVED diblokir sampai seluruh langkah disetujui (bila rantai ada).
@@ -765,11 +864,14 @@ func (a *App) dmsMove(w http.ResponseWriter, r *http.Request) {
 // ---- relations ----
 
 func (a *App) dmsLink(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
 	_ = r.ParseForm()
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if !a.requireFileClearance(w, r, id) {
+		return
+	}
 	rid, _ := strconv.ParseInt(r.FormValue("related_id"), 10, 64)
 	if err := a.dms.AddRelation(a.officeOf(r), id, r.FormValue("related_type"), rid, r.FormValue("relation")); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -788,10 +890,7 @@ func (a *App) dmsFavorite(w http.ResponseWriter, r *http.Request) {
 	if uid := a.uid(r); uid != nil {
 		_, _ = a.dms.ToggleFavorite(*uid, id, a.officeOf(r))
 	}
-	back := r.Referer()
-	if back == "" {
-		back = "/documents"
-	}
+	back := localRedirect(r.Referer(), "/documents")
 	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
@@ -849,8 +948,7 @@ func (a *App) dmsSharedDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rc.Close()
 	a.dms.LogAccess(fid, nil, "DOWNLOAD", clientIPOf(r), "shared-link")
-	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Content-Disposition", "attachment; filename=\"shared-"+name+"\"")
+	setDownloadHeaders(w, mime, "shared-"+name)
 	_, _ = io.Copy(w, rc)
 }
 
@@ -865,12 +963,16 @@ func (a *App) dmsOCRQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) dmsOCRRun(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
-	j, ok := a.dms.ClaimOCR()
+	j, ok := a.dms.ClaimOCR(a.officeOf(r))
 	if !ok {
 		http.Redirect(w, r, "/dms/ocr?flash=Tidak+ada+pekerjaan+antre", http.StatusSeeOther)
+		return
+	}
+	if !a.requireFileClearance(w, r, j.FileID) {
+		_ = a.dms.FinishOCR(j.ID, false, "akses tingkat kerahasiaan ditolak")
 		return
 	}
 	res, err := a.uploads.RunOCRWithContext(r.Context(), j.FileID)
@@ -895,7 +997,15 @@ func (a *App) dmsSearch(w http.ResponseWriter, r *http.Request) {
 	var out []map[string]any
 	if strings.TrimSpace(q) != "" {
 		ids, _ := a.dms.Search(a.officeOf(r), q, canRestr, 50)
-		out, _ = a.dms.SearchFiles(a.officeOf(r), ids)
+		hits, _ := a.dms.SearchFiles(a.officeOf(r), ids)
+		// The SQL search only pre-filters RESTRICTED; apply the full
+		// confidentiality matrix (CONFIDENTIAL included) here.
+		for _, h := range hits {
+			conf, _ := h["Conf"].(string)
+			if dmsCanSee(mw.RoleOf(r), conf) {
+				out = append(out, h)
+			}
+		}
 	}
 	a.render(w, r, "dms_search", "Pencarian Dokumen", map[string]any{"Q": q, "Hits": out})
 }
@@ -913,7 +1023,7 @@ func (a *App) dmsArchive(w http.ResponseWriter, r *http.Request) {
 	}
 	var rows []stored
 	rs, _ := a.db.Query(`SELECT f.id, COALESCE(f.display_name,f.original_name), MAX(m.created_at),
-		COALESCE((SELECT l.code FROM doc_archive_movements m2 LEFT JOIN doc_archive_locations l ON l.id=m2.location_id WHERE m2.file_id=f.id ORDER BY m2.id DESC LIMIT 1),'')
+		COALESCE((SELECT l.code FROM doc_archive_movements m2 LEFT JOIN doc_archive_locations l ON l.id=m2.location_id WHERE m2.file_id=f.id ORDER BY m2.id DESC LIMIT 1),''), f.confidentiality
 		FROM files f LEFT JOIN doc_archive_movements m ON m.file_id=f.id
 		WHERE f.office_id=? GROUP BY f.id ORDER BY f.id DESC LIMIT 100`, a.officeOf(r))
 	if rs != nil {
@@ -921,7 +1031,11 @@ func (a *App) dmsArchive(w http.ResponseWriter, r *http.Request) {
 		for rs.Next() {
 			var x stored
 			var at sql.NullString
-			_ = rs.Scan(&x.ID, &x.Name, &at, &x.Loc)
+			var conf string
+			_ = rs.Scan(&x.ID, &x.Name, &at, &x.Loc, &conf)
+			if !dmsCanSee(mw.RoleOf(r), conf) {
+				continue
+			}
 			if at.Valid {
 				x.At = at.String
 			}
@@ -976,18 +1090,29 @@ func (a *App) dmsRetention(w http.ResponseWriter, r *http.Request) {
 		Name, Reason, At string
 	}
 	var holds []hold
-	rs, _ := a.db.Query(`SELECT h.id, h.file_id, COALESCE(f.display_name,f.original_name), h.reason, h.applied_at
+	rs, _ := a.db.Query(`SELECT h.id, h.file_id, COALESCE(f.display_name,f.original_name), h.reason, h.applied_at, f.confidentiality
 		FROM doc_legal_holds h JOIN files f ON f.id=h.file_id
 		WHERE h.office_id=? AND h.released_at IS NULL ORDER BY h.id DESC`, a.officeOf(r))
 	if rs != nil {
 		defer rs.Close()
 		for rs.Next() {
 			var h hold
-			_ = rs.Scan(&h.ID, &h.FileID, &h.Name, &h.Reason, &h.At)
+			var conf string
+			_ = rs.Scan(&h.ID, &h.FileID, &h.Name, &h.Reason, &h.At, &conf)
+			if !dmsCanSee(mw.RoleOf(r), conf) {
+				continue
+			}
 			holds = append(holds, h)
 		}
 	}
-	exp, _ := a.dms.Expiring(a.officeOf(r))
+	expAll, _ := a.dms.Expiring(a.officeOf(r))
+	var exp []map[string]any
+	for _, e := range expAll {
+		conf, _ := e["Conf"].(string)
+		if dmsCanSee(mw.RoleOf(r), conf) {
+			exp = append(exp, e)
+		}
+	}
 	pols, _ := a.db.Query(`SELECT entity, retain_years, note FROM retention_policies ORDER BY entity`)
 	var policies []map[string]any
 	if pols != nil {
@@ -1004,7 +1129,7 @@ func (a *App) dmsRetention(w http.ResponseWriter, r *http.Request) {
 			policies = append(policies, map[string]any{"Entity": e, "Years": y, "Note": note})
 		}
 	}
-	a.render(w, r, "dms_retention", "Retensi & Legal Hold", map[string]any{"Holds": holds, "Expiring": exp, "Policies": policies})
+	a.render(w, r, "dms_retention", "Retensi & Tahan Hukum", map[string]any{"Holds": holds, "Expiring": exp, "Policies": policies})
 }
 
 func (a *App) dmsHold(w http.ResponseWriter, r *http.Request) {
@@ -1019,7 +1144,7 @@ func (a *App) dmsHold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "doc.hold", Entity: "file", EntityID: strconv.FormatInt(id, 10)})
-	http.Redirect(w, r, "/documents/"+strconv.FormatInt(id, 10)+"?flash=Legal+hold+diterapkan", http.StatusSeeOther)
+	http.Redirect(w, r, "/documents/"+strconv.FormatInt(id, 10)+"?flash=Tahan+hukum+diterapkan", http.StatusSeeOther)
 }
 
 func (a *App) dmsReleaseHold(w http.ResponseWriter, r *http.Request) {
@@ -1033,7 +1158,7 @@ func (a *App) dmsReleaseHold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "doc.hold.release", Entity: "hold", EntityID: strconv.FormatInt(hid, 10)})
-	http.Redirect(w, r, "/dms/retention?flash=Hold+dilepas", http.StatusSeeOther)
+	http.Redirect(w, r, "/dms/retention?flash=Tahan+hukum+dilepas", http.StatusSeeOther)
 }
 
 func (a *App) dmsDisposition(w http.ResponseWriter, r *http.Request) {
@@ -1064,7 +1189,7 @@ func (a *App) dmsDuplicates(w http.ResponseWriter, r *http.Request) {
 // dmsMerge links a duplicate group into its smallest-ID canonical record.
 // Bytes are never deleted; relations record the merge (audit trail kept).
 func (a *App) dmsMerge(w http.ResponseWriter, r *http.Request) {
-	if !a.requireWrite(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
 	_ = r.ParseForm()
@@ -1077,6 +1202,11 @@ func (a *App) dmsMerge(w http.ResponseWriter, r *http.Request) {
 	if len(ids) < 2 {
 		http.Error(w, "butuh minimal 2 berkas untuk digabung", http.StatusBadRequest)
 		return
+	}
+	for _, id := range ids {
+		if !a.requireFileClearance(w, r, id) {
+			return
+		}
 	}
 	canonical := ids[0]
 	for _, id := range ids[1:] {
@@ -1208,7 +1338,7 @@ func (a *App) dmsChecklistSeed(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) dmsChecklistSet(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
 	_ = r.ParseForm()

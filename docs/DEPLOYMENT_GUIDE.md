@@ -4,7 +4,7 @@
 3. Env: `/etc/notaryos/env` (0600, root:notaryos) berisi DB_* (lihat `.env.example`).
 4. Jalankan migrasi saat boot otomatis (main.go) — rollback: restore backup + catat versi `schema_migrations`.
 5. `cp deploy/systemd/notaryos.service /etc/systemd/system/ && systemctl enable --now notaryos`.
-6. `cp deploy/nginx/notaryos.conf /etc/nginx/sites-enabled/`; `certbot --nginx` untuk TLS; set `COOKIE_SECURE=true`.
+6. `cp deploy/nginx/notaryos.conf /etc/nginx/sites-enabled/`; `certbot --nginx` untuk TLS; set `FORCE_HTTPS=true` + `COOKIE_SECURE=true`. Pastikan IP nginx masuk `TRUSTED_PROXIES` agar `X-Forwarded-Proto: https` dipercaya (if tidak, redirect berulang). `/healthz` & `/readyz` sengaja dikecualikan dari redirect.
 7. Health: `/healthz` (liveness), `/readyz` (DB). Log: journald JSON (slog).
 8. Backup: cron `deploy/backup/backup.sh` (full-dump mysqldump seluruh DB incl. ppat_register, office_flags, doc_checklist_*, ai_results; GPG via `GPG_RECIPIENT`, honours DB_HOST/DB_PORT/DB_USER/DB_PASS/DB_NAME dari `/etc/notaryos/env`); uji restore tiap bulan (`restore.sh`).
    Prasyarat GPG: impor public key penerima di mesin backup (`gpg --import pubkey.asc`) SEBELUM cron pertama — tanpa ini backup gagal di tahap enkripsi. Target drill yang valid dengan kredensial app adalah `notaryos_restore` (sesuai grant).
@@ -64,10 +64,14 @@
   e. Buka `/templates` → klik ⚡ Pasang 8 Konsep → Approve tiap template (DRAFT→APPROVED) sebelum dipakai produksi.
   f. Uji 1 permohonan end-to-end: buat permohonan → draf 1-klik → unggah berkas → verifikasi 2-kolom → invoice DP → portal timeline terlihat.
 12. PWA produksi (installable, aman).
-    a. Wajib HTTPS di produksi: service worker hanya jalan di secure context; `http://localhost` dikecualikan untuk dev.
+    a. Wajib HTTPS di produksi: service worker hanya jalan di secure context; `http://localhost` dikecualikan untuk dev. `FORCE_HTTPS=true` mengalihkan traffic HTTP (308) kecuali probe health.
     b. Verifikasi instalabilitas: `curl -sI https://DOMAIN/manifest.webmanifest` harus 200 + MIME `application/manifest+json`; ikon 192/512 + maskable ada; `start_url` `/app`, `scope` `/`.
     c. Di Chrome: DevTools → Application → Manifest/Service Workers hijau + tombol Install muncul; bila tidak, periksa field (b) di atas.
     d. Update SW: `/sw.js` diserve `Cache-Control: no-cache` (sudah di `internal/app/app.go` `pwaSW`); versioning via nama cache `saktinotaris-vN` di `web/assets/sw.js` (naikkan tiap rilis aset agar cache lama dibersihkan saat activate).
+    e. Privasi cache: SW sengaja TIDAK menyimpan respons navigasi/HTML privat. `/assets/*` cache-first; bila offline, navigasi jatuh ke `/offline` yang di-precache. Jangan menambah `caches.put()` untuk halaman `/app`, `/clients`, `/deeds`, dll. — HTML tersebut memuat data klien dan token CSRF.
+    f. Transparansi offline: banner merah muncul saat koneksi putus dan tombol submit otomatis dinonaktifkan (dicegah submit yang "hilang" tanpa pemberitahuan). Tombol aktif lagi saat `online`. Ini disengaja — input data butuh server kantor, bukan penyimpanan lokal.
+    g. Manifest: `id`, `orientation: any`, `categories`, dan shortcut (Dashboard, Daftar Klien) agar pengalaman terpasang rapi di desktop maupun HP.
+    h. Responsif: uji 320/360/768/1024px pada rute admin (`/app`, `/dms/library`, `/ops`, `/clients`, `/finance`, `/cms/*`) dan publik (`/`, `/layanan`, `/artikel`, `/kalkulator`, `/booking`). Pastikan `innerWidth === lebar device` dan `scrollWidth <= lebar`. Form aksi wrap via `@media (max-width:576px)` di `partials.gohtml`; kartu dashboard `min-width:0` + `grid-column` di-reset saat HP; tabel tetap `.table-responsive`. Navigasi admin <1200px adalah drawer ☰ (`.topbar-nav` absolut, menu vertikal, mega-menu inline); jangan kembalikan `display:none`. Navigasi publik memakai `.burger` → `.navlinks.open`.
 13. Workflow engine operasional (migrasi 027).
     a. Pasang template: login staf → `/dms/checklists` → ⚡ Pasang Standar (sekaligus seed 3 template PT-DIRIAN/PPAT-AJB/KUASA, idempoten per office+service_code+version=1); instance dibuat otomatis saat permohonan dibuat.
     b. Status instance: `ACTIVE` = berjalan (`current_step` = langkah aktif); `COMPLETED` = semua langkah DONE (`current_step` NULL). Status step: `PENDING` → `DONE` (tombol maju / auto-step kejadian nyata, diaudit `workflow.step`).

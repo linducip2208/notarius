@@ -1,10 +1,11 @@
 """UI interaction sweep: console errors, failed requests, dropdowns, tabs,
 sidebar, forms, buttons, links, onclick refs, overlays, mobile overflow.
 Output: docs/qa/UI_AUDIT_RAW.md + console summary."""
+import os
 import re
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:8080"
+BASE = os.getenv("QA_BASE", "http://127.0.0.1:8080")
 OUT = r"D:\project laravel\notaris\docs\qa\UI_AUDIT_RAW.md"
 
 PAGES = [
@@ -158,7 +159,7 @@ with sync_playwright() as p:
     try:
         pg.goto(BASE + "/app")
         pg.wait_for_load_state("networkidle")
-        for sel in ['button:has-text("+ Buat")', 'a[title="Notifikasi"]']:
+        for sel in ['button:has-text("+ Buat")', 'button[aria-label="Notifikasi"]']:
             try:
                 pg.locator(sel).first.click(timeout=5000)
                 vis = pg.locator(".dropdown-menu.show").count() > 0
@@ -173,15 +174,18 @@ with sync_playwright() as p:
     try:
         pg.goto(BASE + "/clients/1")
         pg.wait_for_load_state("networkidle")
+        tabs = ["#tab-info", "#tab-id", "#tab-doc", "#tab-svc", "#tab-fin",
+                "#tab-comms", "#tab-act", "#tab-set"]
         oks = 0
-        for t in ["#tab-info", "#tab-id", "#tab-doc", "#tab-svc", "#tab-act"]:
+        for t in tabs:
             try:
-                pg.locator(f'a[href="{t}"]').click(timeout=5000)
+                pg.locator(f'a.nav-link[href="{t}"]').first.click(timeout=5000)
+                pg.wait_for_timeout(150)
                 if pg.locator(t).is_visible():
                     oks += 1
             except Exception:
                 pass
-        rec("tabs", "/clients/1", f"{oks}/5 panel", oks == 5)
+        rec("tabs", "/clients/1", f"{oks}/{len(tabs)} panel", oks == len(tabs))
     except Exception as e:
         rec("tabs", "/clients/1", str(e)[:100], False)
 
@@ -190,9 +194,9 @@ with sync_playwright() as p:
         pg.set_viewport_size({"width": 390, "height": 844})
         pg.goto(BASE + "/app")
         pg.wait_for_load_state("networkidle")
-        pg.locator(".navbar-toggler").first.click(timeout=5000)
+        pg.locator('[data-bs-target="#snTopNav"]').first.click(timeout=5000)
         pg.wait_for_timeout(500)
-        vis = pg.locator("#sidebar-menu.show").count() > 0
+        vis = pg.locator("#snTopNav.show, #snTopNav.open").count() > 0
         rec("sidebar-mobile", "390px", "menu terbuka", vis)
         over = pg.evaluate("() => document.documentElement.scrollWidth > innerWidth + 1")
         rec("overflow-mobile", "390px /app", "ada h-scroll" if over else "pas", not over)

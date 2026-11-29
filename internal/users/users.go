@@ -3,6 +3,7 @@ package users
 import (
 	"database/sql"
 	"errors"
+	"strings"
 
 	"notaryos/internal/auth"
 	"notaryos/internal/validate"
@@ -25,6 +26,7 @@ func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 
 // Authenticate verifies email/password for active users.
 func (s *Store) Authenticate(email, password string) (User, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
 	var u User
 	var hash string
 	var office sql.NullInt64
@@ -33,15 +35,17 @@ func (s *Store) Authenticate(email, password string) (User, error) {
 		FROM users u JOIN roles r ON r.id=u.role_id WHERE u.email=?`, email).
 		Scan(&u.ID, &office, &u.Role, &u.Name, &u.Email, &phone, &hash, &u.IsActive)
 	if err == sql.ErrNoRows {
+		auth.CheckPasswordDummy(password)
 		return User{}, errors.New("email atau kata sandi salah")
 	}
 	if err != nil {
 		return User{}, err
 	}
-	if !u.IsActive {
-		return User{}, errors.New("akun dinonaktifkan")
-	}
-	if !auth.CheckPassword(hash, password) {
+	// Generic message for inactive accounts: revealing "account disabled"
+	// confirms that the email exists to an unauthenticated attacker. Always
+	// run bcrypt so active/inactive/unknown take comparable time.
+	ok := auth.CheckPassword(hash, password)
+	if !u.IsActive || !ok {
 		return User{}, errors.New("email atau kata sandi salah")
 	}
 	if office.Valid {
@@ -57,6 +61,7 @@ func (s *Store) Authenticate(email, password string) (User, error) {
 
 // Create registers a staff/client account with bcrypt-hashed password.
 func (s *Store) Create(officeID *int64, role, name, email, phone, password string) (int64, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
 	if err := validate.Required("nama", name); err != nil {
 		return 0, err
 	}
@@ -77,6 +82,36 @@ func (s *Store) Create(officeID *int64, role, name, email, phone, password strin
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// ChangePassword verifies the current password and replaces it. The caller
+// must revoke every session after success. Passwords are never logged.
+func (s *Store) ChangePassword(userID int64, current, next string) error {
+	var hash string
+	if err := s.db.QueryRow(`SELECT password_hash FROM users WHERE id=? AND is_active=1`, userID).Scan(&hash); err != nil {
+		return errors.New("akun tidak ditemukan/nonaktif")
+	}
+	if !auth.CheckPassword(hash, current) {
+		return errors.New("kata sandi saat ini salah")
+	}
+	if len(next) < 12 {
+		return errors.New("kata sandi baru minimal 12 karakter")
+	}
+	if current == next {
+		return errors.New("kata sandi baru harus berbeda dari yang lama")
+	}
+	h, err := auth.HashPassword(next)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.Exec(`UPDATE users SET password_hash=?, password_changed_at=NOW() WHERE id=? AND is_active=1`, h, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return errors.New("gagal menyimpan kata sandi")
+	}
+	return nil
 }
 
 // List returns office users ordered by name.

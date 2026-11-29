@@ -284,10 +284,11 @@ func (a *App) portalPayConfirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "akun belum ditautkan", http.StatusForbidden)
 		return
 	}
+	capRequestBody(w, r, 102<<20)
 	_ = r.ParseMultipartForm(100 << 20)
 	invID, _ := strconv.ParseInt(r.FormValue("invoice_id"), 10, 64)
 	var oid, cid int64
-	if err := a.db.QueryRow(`SELECT office_id, client_id FROM invoices WHERE id=?`, invID).Scan(&oid, &cid); err != nil || cid != clientID {
+	if err := a.db.QueryRow(`SELECT office_id, client_id FROM invoices WHERE id=?`, invID).Scan(&oid, &cid); err != nil || cid != clientID || oid != a.officeOf(r) {
 		http.Error(w, "tagihan tidak ditemukan", http.StatusNotFound)
 		return
 	}
@@ -317,8 +318,18 @@ func (a *App) remindersRun(w http.ResponseWriter, r *http.Request) {
 		a.forbidden(w, r)
 		return
 	}
-	appt, overdue, tasks, sla := a.runReminders()
-	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "reminders.run", Entity: "system", EntityID: "manual", Detail: fmt.Sprintf("janji=%d telat=%d tugas=%d sla=%d", appt, overdue, tasks, sla)})
+	// Use the same cross-instance lock as the scheduled worker.
+	if err := a.runRemindersLocked(r.Context()); err != nil {
+		if err == errJobBusy {
+			http.Error(w, "pengingat sedang dijalankan oleh proses lain — coba lagi nanti", http.StatusConflict)
+			return
+		}
+		http.Error(w, "gagal menjalankan pengingat", http.StatusInternalServerError)
+		return
+	}
+	// Keep the existing redirect; the counters are logged by runReminders
+	// when relevant. This avoids recomputing the scan for the flash text.
+	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "reminders.run", Entity: "system", EntityID: "manual"})
 	http.Redirect(w, r, "/tasks?flash=Pengingat+dibangkitkan", http.StatusSeeOther)
 }
 

@@ -87,6 +87,19 @@ func (s *Store) CreateInvoice(officeID int64, clientID int64, requestID *int64, 
 		return 0, err
 	}
 	defer tx.Rollback()
+	// Tenant integrity: the billed client must belong to this office, and an
+	// optional request must belong to the same office and the same client.
+	var clientOffice int64
+	if err := tx.QueryRow(`SELECT office_id FROM clients WHERE id=?`, clientID).Scan(&clientOffice); err != nil || clientOffice != officeID {
+		return 0, errors.New("klien tidak ditemukan di kantor ini")
+	}
+	if requestID != nil {
+		var reqOffice, reqClient int64
+		if err := tx.QueryRow(`SELECT office_id, client_id FROM service_requests WHERE id=?`, *requestID).Scan(&reqOffice, &reqClient); err != nil ||
+			reqOffice != officeID || reqClient != clientID {
+			return 0, errors.New("permohonan tidak sesuai dengan klien/kantor invoice")
+		}
+	}
 	var dueVal any
 	if due != "" {
 		dueVal = due
@@ -135,12 +148,21 @@ func isDupErr(err error) bool {
 
 // RecordPayment applies a payment and updates invoice status (office-scoped).
 func (s *Store) RecordPayment(officeID, invoiceID, amount int64, method, ref string, receivedBy *int64) error {
+	_, err := s.RecordPaymentKey(officeID, invoiceID, amount, method, ref, receivedBy, "")
+	return err
+}
+
+// RecordPaymentKey is the idempotent variant. When idemKey is non-empty the
+// unique payments.idem_key column prevents a retried HTTP request from
+// creating a second payment. Returning created=false means the key already
+// represented this exact invoice/amount (safe retry).
+func (s *Store) RecordPaymentKey(officeID, invoiceID, amount int64, method, ref string, receivedBy *int64, idemKey string) (bool, error) {
 	if amount <= 0 {
-		return errors.New("nominal pembayaran harus positif")
+		return false, errors.New("nominal pembayaran harus positif")
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	var stotal, spaid string
@@ -148,20 +170,49 @@ func (s *Store) RecordPayment(officeID, invoiceID, amount int64, method, ref str
 	if err := tx.QueryRow(`SELECT total, paid, status FROM invoices WHERE id=? AND office_id=? FOR UPDATE`, invoiceID, officeID).
 		Scan(&stotal, &spaid, &status); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return errors.New("invoice tidak ditemukan")
+			return false, errors.New("invoice tidak ditemukan")
 		}
-		return err
+		return false, err
 	}
 	total, paid := deci(stotal), deci(spaid)
 	if status == "VOID" {
-		return errors.New("invoice void tidak dapat dibayar")
+		return false, errors.New("invoice void tidak dapat dibayar")
+	}
+	// Check the key under the invoice lock before mutating. This makes the
+	// second request a no-op even if the first response was lost.
+	if idemKey != "" {
+		var existingInvoice int64
+		var existingAmount string
+		err := tx.QueryRow(`SELECT invoice_id, amount FROM payments WHERE idem_key=?`, idemKey).Scan(&existingInvoice, &existingAmount)
+		if err == nil {
+			if existingInvoice != invoiceID || deci(existingAmount) != amount {
+				return false, errors.New("idempotency key sudah dipakai untuk pembayaran lain")
+			}
+			return false, nil
+		}
+		if err != sql.ErrNoRows {
+			return false, err
+		}
 	}
 	if money.Add(paid, amount) > total {
-		return fmt.Errorf("kelebihan bayar: sisa %s", money.FormatIDR(money.Sub(total, paid)))
+		return false, fmt.Errorf("kelebihan bayar: sisa %s", money.FormatIDR(money.Sub(total, paid)))
 	}
-	if _, err := tx.Exec(`INSERT INTO payments(invoice_id, amount, method, reference, received_by)
-		VALUES(?,?,?,?,?)`, invoiceID, amount, method, ref, receivedBy); err != nil {
-		return err
+	var idem any
+	if idemKey != "" {
+		idem = idemKey
+	}
+	if _, err := tx.Exec(`INSERT INTO payments(invoice_id, amount, method, reference, received_by, idem_key)
+		VALUES(?,?,?,?,?,?)`, invoiceID, amount, method, ref, receivedBy, idem); err != nil {
+		if idemKey != "" && isDupErr(err) {
+			// Concurrent retry won the unique key; it is the same payment.
+			var existingInvoice int64
+			var existingAmount string
+			if qerr := tx.QueryRow(`SELECT invoice_id, amount FROM payments WHERE idem_key=?`, idemKey).Scan(&existingInvoice, &existingAmount); qerr == nil &&
+				existingInvoice == invoiceID && deci(existingAmount) == amount {
+				return false, nil
+			}
+		}
+		return false, err
 	}
 	newPaid := money.Add(paid, amount)
 	newStatus := "PARTIAL"
@@ -170,12 +221,15 @@ func (s *Store) RecordPayment(officeID, invoiceID, amount int64, method, ref str
 	}
 	res, err := tx.Exec(`UPDATE invoices SET paid=?, status=? WHERE id=? AND office_id=?`, newPaid, newStatus, invoiceID, officeID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return errors.New("invoice tidak ditemukan")
+		return false, errors.New("invoice tidak ditemukan")
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Outstanding sums unpaid balances for the office (real query, no fake stats).

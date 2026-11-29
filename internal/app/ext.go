@@ -244,6 +244,7 @@ func (a *App) fileUpload(w http.ResponseWriter, r *http.Request) {
 		a.forbidden(w, r)
 		return
 	}
+	capRequestBody(w, r, 34<<20)
 	_ = r.ParseMultipartForm(32 << 20)
 	clientID, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if _, err := a.clients.Get(a.officeOf(r), clientID); err != nil {
@@ -277,7 +278,6 @@ func (a *App) fileUpload(w http.ResponseWriter, r *http.Request) {
 			_, _ = a.db.Exec(`INSERT INTO notifications(user_id, title, body) VALUES(?,?,?)`, linkUID, "Berkas baru", "Kantor mengunggah berkas baru ke arsip Anda.")
 		}
 	}
-	_ = a.dms.AutoLink(a.officeOf(r), id, "client", clientID, a.uid(r))
 	if _, err := a.dms.EnqueueOCR(a.officeOf(r), id); err == nil {
 		_ = a.dms.Move(a.officeOf(r), id, "CLASSIFICATION", a.uid(r), "otomatis saat unggah")
 	}
@@ -335,7 +335,7 @@ func (a *App) fileUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) fileOCR(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireDocManage(w, r) {
 		return
 	}
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
@@ -346,6 +346,9 @@ func (a *App) fileOCR(w http.ResponseWriter, r *http.Request) {
 	}
 	if oid != a.officeOf(r) {
 		http.NotFound(w, r)
+		return
+	}
+	if !a.requireFileClearance(w, r, id) {
 		return
 	}
 	_, err := a.uploads.RunOCRWithContext(r.Context(), id)
@@ -378,13 +381,11 @@ func (a *App) fileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rc.Close()
-	name := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(m.Name, `"`, "_"), "\r", "_"), "\n", "_")
+	name := m.Name
 	if strings.TrimSpace(name) == "" {
 		name = "berkas"
 	}
-	w.Header().Set("Content-Type", m.MIME)
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+name+"\"")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	setDownloadHeaders(w, m.MIME, name)
 	if r.URL.Query().Get("verify") == "1" {
 		// Integritas on-demand: hash ulang dari storage, bandingkan dengan DB
 		// SEBELUM byte dikirim; mismatch = 409 + karantina, bukan byte rusak.
@@ -431,6 +432,39 @@ type partyView struct {
 	ClientID   int64
 	ClientName string
 	Role       string
+}
+
+// requestAssign sets the staff member responsible for a request.
+// Office-scoped in the store; the assignee must be active staff in the same
+// office. The assignee is notified and the timeline records the handover.
+func (a *App) requestAssign(w http.ResponseWriter, r *http.Request) {
+	if !rbac.Has(mw.RoleOf(r), rbac.PermEditClient) {
+		a.forbidden(w, r)
+		return
+	}
+	_ = r.ParseForm()
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	var assignee *int64
+	if v := strings.TrimSpace(r.FormValue("assignee_id")); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			http.Error(w, "petugas tidak valid", http.StatusBadRequest)
+			return
+		}
+		assignee = &n
+	}
+	name, err := a.reqs.Assign(a.officeOf(r), id, assignee, a.uid(r))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "request.assign", Entity: "service_request",
+		EntityID: strconv.FormatInt(id, 10), Detail: name, OfficeID: officePtr(a.officeOf(r))})
+	if assignee != nil {
+		_ = notify.Create(a.db, *assignee, "Permohonan baru untuk Anda",
+			fmt.Sprintf("Anda ditetapkan sebagai penanggung jawab permohonan #%d.", id))
+	}
+	http.Redirect(w, r, "/requests/"+strconv.FormatInt(id, 10)+"?flash="+url.QueryEscape("Penanggung jawab diperbarui"), http.StatusSeeOther)
 }
 
 func (a *App) requestDetail(w http.ResponseWriter, r *http.Request) {
@@ -489,6 +523,12 @@ func (a *App) requestDetail(w http.ResponseWriter, r *http.Request) {
 		legal, _ = a.corp.LegalOf(co.ID)
 	}
 	subs, _ := a.govs.List(a.officeOf(r))
+	// Government submissions have no request_id in the schema; showing the
+	// office-wide list on a portal request page would leak other clients'
+	// references. Portal clients get their own checklist/timeline only.
+	if mw.RoleOf(r) == rbac.RoleClient {
+		subs = nil
+	}
 	checklist, _ := a.dms.ChecklistForRequest(a.officeOf(r), id)
 	linked, _ := a.dms.ByRelated(a.officeOf(r), "request", id)
 	done, total := 0, len(checklist)
@@ -558,6 +598,23 @@ func (a *App) requestDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	partyClients, _ := a.clients.List(a.officeOf(r), "", 200)
+	// Eligible assignees: active staff in this office (portal clients excluded).
+	type staffOpt struct {
+		ID   int64
+		Name string
+	}
+	var staff []staffOpt
+	if rs, err := a.db.Query(`SELECT u.id, u.name FROM users u JOIN roles r ON r.id=u.role_id
+		WHERE u.office_id=? AND u.is_active=1
+		AND r.name NOT IN ('client','auditor','finance') ORDER BY u.name`, a.officeOf(r)); err == nil {
+		defer rs.Close()
+		for rs.Next() {
+			var s staffOpt
+			if err := rs.Scan(&s.ID, &s.Name); err == nil {
+				staff = append(staff, s)
+			}
+		}
+	}
 	wfSteps, wfCur, wfStatus, wfHas := a.workflowView(a.officeOf(r), id)
 	// Penawaran resmi terikat permohonan (migrasi 030): daftar + prefill tarif.
 	var quots []finance.Quotation
@@ -573,7 +630,7 @@ func (a *App) requestDetail(w http.ResponseWriter, r *http.Request) {
 		"SvcCode": a.svcCodeOf(id),
 		"WAPhone": waPhone, "WAText": waText, "WALink": waLink,
 		"Ppat":    ppatRefs,
-		"Parties": parties, "PartyClients": partyClients, "PartyRoles": partyRoles,
+		"Parties": parties, "PartyClients": partyClients, "PartyRoles": partyRoles, "Staff": staff,
 		"WF": wfSteps, "WFHas": wfHas, "WFCur": wfCur, "WFStatus": wfStatus,
 		"Quotations": quots, "QuotSvc": quotSvc, "QuotPrice": quotPrice, "QuotDue": quotDefaultDue(),
 	})
@@ -596,11 +653,6 @@ func numForm(r *http.Request, k string) int64 {
 		return 0
 	}
 	return n
-}
-
-func parseIDR(s string) (float64, error) {
-	v, err := money.Parse(s)
-	return float64(v), err
 }
 
 func (a *App) corpSave(w http.ResponseWriter, r *http.Request) {
@@ -1123,6 +1175,10 @@ func (a *App) templateApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if _, err := a.tpl.Get(a.officeOf(r), id); err != nil {
+		http.NotFound(w, r)
+		return
+	}
 	uid := a.uid(r)
 	var approver int64
 	if uid != nil {
@@ -1159,14 +1215,18 @@ func (a *App) deedToReview(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	office := a.officeOf(r)
-	var status string
+	var status, kind string
 	var oid int64
-	if err := a.db.QueryRow(`SELECT status, office_id FROM deed_drafts WHERE id=?`, id).Scan(&status, &oid); err != nil {
+	if err := a.db.QueryRow(`SELECT status, office_id, kind FROM deed_drafts WHERE id=?`, id).Scan(&status, &oid, &kind); err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	if oid != office {
 		http.NotFound(w, r)
+		return
+	}
+	if kind == "Will" && !willWriter(mw.RoleOf(r)) {
+		a.forbidden(w, r)
 		return
 	}
 	if status != "DRAFT" {
@@ -1235,14 +1295,25 @@ func (a *App) deedApprove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "formalitas belum lengkap: dua saksi + tempat pembacaan wajib diisi", http.StatusBadRequest)
 		return
 	}
-	_, _ = a.db.Exec(`UPDATE deed_drafts SET witness1_name=?, witness1_id=?, witness2_name=?, witness2_id=?, read_at=NOW(), read_place=?, renvoi_note=? WHERE id=? AND office_id=?`,
+	res, err := a.db.Exec(`UPDATE deed_drafts SET witness1_name=?, witness1_id=?, witness2_name=?, witness2_id=?, read_at=NOW(), read_place=?, renvoi_note=? WHERE id=? AND office_id=?`,
 		w1, nullStrOpt(r.FormValue("witness1_id")), w2, nullStrOpt(r.FormValue("witness2_id")), rdPlace, nullStrOpt(r.FormValue("renvoi_note")), id, office)
+	if err != nil {
+		http.Error(w, "gagal menyimpan formalitas akta", http.StatusInternalServerError)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		http.NotFound(w, r)
+		return
+	}
 	// Aturan workflow per layanan (menggantikan cek checklist manual):
 	// checklist, identitas pihak, jumlah pihak, dan kesesuaian jenis akta
 	// dinilai engine dari service_workflow_rules. Syarat saksi + tempat
 	// pembacaan + isi + hash + mandat di sekitar blok ini TETAP berlaku.
 	var reqID sql.NullInt64
-	_ = a.db.QueryRow(`SELECT request_id FROM deed_drafts WHERE id=? AND office_id=?`, id, office).Scan(&reqID)
+	if err := a.db.QueryRow(`SELECT request_id FROM deed_drafts WHERE id=? AND office_id=?`, id, office).Scan(&reqID); err != nil && err != sql.ErrNoRows {
+		http.Error(w, "gagal memuat relasi permohonan akta", http.StatusInternalServerError)
+		return
+	}
 	if reqID.Valid {
 		if blocks := workflowGate(a.db, office, reqID.Int64, "", "approve"); len(blocks) > 0 {
 			http.Error(w, "aturan workflow permohonan #"+strconv.FormatInt(reqID.Int64, 10)+": "+strings.Join(blocks, "; "), http.StatusConflict)
@@ -1252,20 +1323,34 @@ func (a *App) deedApprove(w http.ResponseWriter, r *http.Request) {
 	// Integritas: bandingkan hash isi (docengine, 16 hex) dengan yang tersimpan.
 	// Self-heal hanya bila kolom kosong (draf lama); mismatch nyata ditolak.
 	var stored string
-	_ = a.db.QueryRow(`SELECT COALESCE(content_hash,'') FROM deed_drafts WHERE id=? AND office_id=?`, id, office).Scan(&stored)
+	if err := a.db.QueryRow(`SELECT COALESCE(content_hash,'') FROM deed_drafts WHERE id=? AND office_id=?`, id, office).Scan(&stored); err != nil {
+		http.Error(w, "gagal memeriksa integritas isi akta", http.StatusInternalServerError)
+		return
+	}
 	fresh := docengine.VersionHash(body, nil)
 	if stored == "" {
-		_, _ = a.db.Exec(`UPDATE deed_drafts SET content_hash=? WHERE id=? AND office_id=?`, fresh, id, office)
+		if _, err := a.db.Exec(`UPDATE deed_drafts SET content_hash=? WHERE id=? AND office_id=?`, fresh, id, office); err != nil {
+			http.Error(w, "gagal menyimpan hash isi akta", http.StatusInternalServerError)
+			return
+		}
 	} else if stored != fresh {
 		http.Error(w, "hash isi tidak cocok dengan tersimpan — kemungkinan perubahan di luar versi; hubungi administrator", http.StatusConflict)
+		return
+	}
+	seal, err := verifyCode("DEED", id)
+	if err != nil {
+		http.Error(w, "kunci verifikasi/segel belum dikonfigurasi — pengesahan dibatalkan", http.StatusServiceUnavailable)
 		return
 	}
 	if err := a.deeds.Approve(id, r.FormValue("number"), approver); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	seal, _ := verifyCode("DEED", id)
-	a.audit.Record(audit.Entry{ActorID: uid, Action: "deed.approve", Entity: "deed", EntityID: strconv.FormatInt(id, 10), Detail: r.FormValue("number") + " segel:" + seal, OfficeID: officePtr(office)})
+	if err := a.audit.RecordStrict(audit.Entry{ActorID: uid, Action: "deed.approve", Entity: "deed", EntityID: strconv.FormatInt(id, 10), Detail: r.FormValue("number") + " segel:" + seal, OfficeID: officePtr(office)}); err != nil {
+		a.log.Error("critical audit failed", "action", "deed.approve", "deed", id, "err", err)
+		http.Error(w, "akta tersimpan tetapi audit pengesahan gagal — hubungi administrator sebelum mengulang", http.StatusInternalServerError)
+		return
+	}
 	// Tutup loop workflow: akta disahkan → step kunci "sah" DONE
 	// (best-effort, fail-open).
 	if reqID.Valid {
@@ -1277,7 +1362,11 @@ func (a *App) deedApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	var entryNo int64
 	_ = a.db.QueryRow(`SELECT entry_no FROM repertorium WHERE office_id=? AND deed_id=?`, office, id).Scan(&entryNo)
-	a.audit.Record(audit.Entry{ActorID: uid, Action: "repertorium.insert", Entity: "repertorium", EntityID: strconv.FormatInt(entryNo, 10), Detail: "akta#" + strconv.FormatInt(id, 10), OfficeID: officePtr(office)})
+	if err := a.audit.RecordStrict(audit.Entry{ActorID: uid, Action: "repertorium.insert", Entity: "repertorium", EntityID: strconv.FormatInt(entryNo, 10), Detail: "akta#" + strconv.FormatInt(id, 10), OfficeID: officePtr(office)}); err != nil {
+		a.log.Error("critical audit failed", "action", "repertorium.insert", "deed", id, "err", err)
+		http.Error(w, "akta tersimpan tetapi audit repertorium gagal — hubungi administrator sebelum mengulang", http.StatusInternalServerError)
+		return
+	}
 	http.Redirect(w, r, "/deeds/"+strconv.FormatInt(id, 10)+"?flash=Akta+disahkan+segel:"+seal, http.StatusSeeOther)
 }
 
@@ -1307,35 +1396,63 @@ func (a *App) deedSign(w http.ResponseWriter, r *http.Request) {
 	var signerName string
 	if uid != nil {
 		signerID = *uid
-		_ = a.db.QueryRow(`SELECT name FROM users WHERE id=?`, signerID).Scan(&signerName)
+		if err := a.db.QueryRow(`SELECT name FROM users WHERE id=?`, signerID).Scan(&signerName); err != nil {
+			http.Error(w, "gagal memuat identitas penandatangan", http.StatusInternalServerError)
+			return
+		}
 	}
-	seal, _ := verifyCode("DEED", id)
+	seal, err := verifyCode("DEED", id)
+	if err != nil {
+		http.Error(w, "kunci verifikasi/segel belum dikonfigurasi — tanda tangan dibatalkan", http.StatusServiceUnavailable)
+		return
+	}
 	// Ikat waktu penandatanganan (nonce): dua penandatangan berbeda tak pernah
 	// menghasilkan hash sama; replay hash lama tetap ditolak.
 	now := time.Now().UTC().Format("2006-01-02T15:04:05Z")
 	hash := sha256Of(fmt.Sprintf("%s|%s|%d|%s|%s|%s", body, number, signerID, signerName, seal, now))
+	tx, err := a.db.Begin()
+	if err != nil {
+		http.Error(w, "gagal memulai transaksi tanda tangan", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback()
+	// Re-check under lock: a concurrent sign/archive must not leave a
+	// signature row attached to an unsigned/unapproved deed.
+	var lockedStatus string
+	if err := tx.QueryRow(`SELECT status FROM deed_drafts WHERE id=? AND office_id=? FOR UPDATE`, id, office).Scan(&lockedStatus); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if lockedStatus != "APPROVED" {
+		http.Error(w, "akta harus disahkan (APPROVED) sebelum ditandatangani", http.StatusBadRequest)
+		return
+	}
 	var dup int
-	_ = a.db.QueryRow(`SELECT COUNT(*) FROM deed_signatures WHERE deed_id=? AND content_hash=?`, id, hash).Scan(&dup)
+	_ = tx.QueryRow(`SELECT COUNT(*) FROM deed_signatures WHERE deed_id=? AND content_hash=?`, id, hash).Scan(&dup)
 	if dup > 0 {
 		http.Error(w, "isi yang sama sudah ditandatangani — ubah revisi dulu bila perlu tanda baru", http.StatusConflict)
 		return
 	}
-	if _, err := a.db.Exec(`INSERT INTO deed_signatures(office_id, deed_id, signer_user_id, signer_name, content_hash, seal_code, note)
+	if _, err := tx.Exec(`INSERT INTO deed_signatures(office_id, deed_id, signer_user_id, signer_name, content_hash, seal_code, note)
 		VALUES(?,?,?,?,?,?,?)`, office, id, signerID, signerName, hash, seal, r.FormValue("note")); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "gagal menyimpan tanda tangan", http.StatusInternalServerError)
 		return
 	}
-	// Transisi status APPROVED → SIGNED (office-scoped; hanya dari APPROVED).
-	// SIGNED bersifat final laporannya: rekap dasbor sudah menghitung
-	// SIGNED (app.go monthly query IN APPROVED/SIGNED/ARCHIVED), tombol
-	// tanda tangan hanya tampil untuk APPROVED, dan penandatangan kedua
-	// otomatis ditolak gate status di atas. SIGNED → ARCHIVED lewat
-	// deedArchive di bawah (arsip minuta final, tanpa hapus data).
-	if _, err := a.db.Exec(`UPDATE deed_drafts SET status='SIGNED' WHERE id=? AND office_id=? AND status='APPROVED'`, id, office); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// Transisi status APPROVED → SIGNED in the SAME transaction as the
+	// signature row; never one without the other.
+	if _, err := tx.Exec(`UPDATE deed_drafts SET status='SIGNED' WHERE id=? AND office_id=? AND status='APPROVED'`, id, office); err != nil {
+		http.Error(w, "gagal menandai akta ditandatangani", http.StatusInternalServerError)
 		return
 	}
-	a.audit.Record(audit.Entry{ActorID: uid, Action: "deed.sign", Entity: "deed", EntityID: strconv.FormatInt(id, 10), Detail: "hash:" + hash[:16] + " segel:" + seal, OfficeID: officePtr(office)})
+	if err := tx.Commit(); err != nil {
+		http.Error(w, "gagal menyelesaikan transaksi tanda tangan", http.StatusInternalServerError)
+		return
+	}
+	if err := a.audit.RecordStrict(audit.Entry{ActorID: uid, Action: "deed.sign", Entity: "deed", EntityID: strconv.FormatInt(id, 10), Detail: "hash:" + hash[:16] + " segel:" + seal, OfficeID: officePtr(office)}); err != nil {
+		a.log.Error("critical audit failed", "action", "deed.sign", "deed", id, "err", err)
+		http.Error(w, "tanda tangan tersimpan tetapi audit gagal — hubungi administrator sebelum mengulang", http.StatusInternalServerError)
+		return
+	}
 	http.Redirect(w, r, "/deeds/"+strconv.FormatInt(id, 10)+"?flash=Tanda+tangan+internal+tercatat", http.StatusSeeOther)
 }
 
@@ -1551,10 +1668,20 @@ func deedSigs(db *sql.DB, deedID int64) []deedSig {
 func (a *App) canViewDeed(r *http.Request, deedID int64) bool {
 	if rbac.Has(mw.RoleOf(r), rbac.PermViewClient) {
 		var oid int64
-		if err := a.db.QueryRow(`SELECT office_id FROM deed_drafts WHERE id=?`, deedID).Scan(&oid); err != nil {
+		var kind string
+		if err := a.db.QueryRow(`SELECT office_id, kind FROM deed_drafts WHERE id=?`, deedID).Scan(&oid, &kind); err != nil {
 			return false
 		}
-		return oid == a.officeOf(r)
+		if oid != a.officeOf(r) {
+			return false
+		}
+		// Wills are notary/auditor-only even when the staff role can view
+		// ordinary deeds. The detail page already enforced this; PDF/DOCX
+		// export must enforce it too.
+		if kind == "Will" && !willReader(mw.RoleOf(r)) {
+			return false
+		}
+		return true
 	}
 	if mw.RoleOf(r) == rbac.RoleClient {
 		if id := a.uid(r); id != nil {
@@ -1565,7 +1692,7 @@ func (a *App) canViewDeed(r *http.Request, deedID int64) bool {
 			var cid int64
 			err := a.db.QueryRow(`SELECT r.client_id FROM deed_drafts d
 				JOIN service_requests r ON r.id=d.request_id
-				WHERE d.id=? AND d.office_id=?`, deedID, a.officeOf(r)).Scan(&cid)
+				WHERE d.id=? AND d.office_id=? AND d.kind<>'Will'`, deedID, a.officeOf(r)).Scan(&cid)
 			return err == nil && cid == linked
 		}
 	}
@@ -1613,7 +1740,7 @@ func (a *App) deedDOCX(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) protocolCreate(w http.ResponseWriter, r *http.Request) {
-	if !rbac.Has(mw.RoleOf(r), rbac.PermViewProtocol) {
+	if !rbac.Has(mw.RoleOf(r), rbac.PermViewProtocol) || rbac.ReadOnly(mw.RoleOf(r)) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -1719,14 +1846,45 @@ func (a *App) metrics(w http.ResponseWriter, r *http.Request) {
 
 // ---- user admin ----
 
+// creatableRoles lists roles an actor may assign. Prevents privilege
+// escalation: an office_admin must not mint super_admin/notary/office_admin
+// accounts (a notary account can approve deeds; super_admin spans offices).
+func creatableRoles(actorRole string) map[string]bool {
+	switch actorRole {
+	case rbac.RoleSuperAdmin:
+		return map[string]bool{
+			rbac.RoleOfficeAdmin: true, rbac.RoleNotary: true, rbac.RoleSubstitute: true,
+			rbac.RoleStaff: true, rbac.RoleFinance: true, rbac.RoleDocOperator: true,
+			rbac.RoleClient: true, rbac.RoleAuditor: true, rbac.RoleSuperAdmin: true,
+		}
+	case rbac.RoleOfficeAdmin:
+		return map[string]bool{
+			rbac.RoleStaff: true, rbac.RoleFinance: true,
+			rbac.RoleDocOperator: true, rbac.RoleClient: true, rbac.RoleAuditor: true,
+		}
+	default:
+		return nil
+	}
+}
+
 func (a *App) userCreate(w http.ResponseWriter, r *http.Request) {
 	if !rbac.Has(mw.RoleOf(r), rbac.PermManageUsers) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 	_ = r.ParseForm()
+	role := r.FormValue("role")
+	allowed := creatableRoles(mw.RoleOf(r))
+	if role == "" || !allowed[role] {
+		http.Error(w, "peran tidak diizinkan untuk akun Anda", http.StatusForbidden)
+		return
+	}
 	office := a.officeOf(r)
-	id, err := a.users.Create(ptrInt(office), r.FormValue("role"), r.FormValue("name"), r.FormValue("email"), r.FormValue("phone"), r.FormValue("password"))
+	if office == 0 {
+		http.Error(w, "akun belum terhubung ke kantor", http.StatusBadRequest)
+		return
+	}
+	id, err := a.users.Create(ptrInt(office), role, r.FormValue("name"), r.FormValue("email"), r.FormValue("phone"), r.FormValue("password"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -1750,11 +1908,22 @@ func (a *App) userLink(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	uid, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	cid, _ := strconv.ParseInt(r.FormValue("client_id"), 10, 64)
-	if _, err := a.clients.Get(a.officeOf(r), cid); err != nil {
+	office := a.officeOf(r)
+	if _, err := a.clients.Get(office, cid); err != nil {
 		http.Error(w, "klien tidak ditemukan", http.StatusBadRequest)
 		return
 	}
-	if err := a.users.LinkClient(uid, cid); err != nil {
+	// The target login must be a portal client account in THIS office.
+	// Otherwise an office admin could relink another office's account.
+	var targetOffice sql.NullInt64
+	var targetRole string
+	err := a.db.QueryRow(`SELECT u.office_id, r.name FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=?`, uid).
+		Scan(&targetOffice, &targetRole)
+	if err != nil || targetRole != rbac.RoleClient || !targetOffice.Valid || targetOffice.Int64 != office {
+		http.Error(w, "akun portal tidak ditemukan di kantor ini", http.StatusBadRequest)
+		return
+	}
+	if err := a.users.ReplaceClientLink(uid, cid); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -2023,8 +2192,13 @@ func (a *App) deedSaveVersion(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	// office check via Get
-	if _, _, err := a.deeds.Get(a.officeOf(r), id); err != nil {
+	d, _, err := a.deeds.Get(a.officeOf(r), id)
+	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	if d.Kind == "Will" && !willWriter(mw.RoleOf(r)) {
+		a.forbidden(w, r)
 		return
 	}
 	if err := a.deeds.SaveVersion(id, safehtml.Sanitize(r.FormValue("content")), a.uid(r), r.FormValue("note")); err != nil {
@@ -2048,10 +2222,13 @@ func (a *App) auditPage(w http.ResponseWriter, r *http.Request) {
 		a.forbidden(w, r)
 		return
 	}
+	// Strict tenant scope: prefer the recorded office_id; fall back to the
+	// actor's office only for legacy rows written before migration 028.
+	// Never show another office's rows just because actor_id is NULL.
 	rows, err := a.db.Query(`SELECT a.id, u.name, a.action, a.entity, a.entity_id, a.created_at
 		FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
-		WHERE (u.office_id=? OR a.actor_id IS NULL)
-		ORDER BY a.id DESC LIMIT 200`, a.officeOf(r))
+		WHERE a.office_id=? OR (a.office_id IS NULL AND u.office_id=?)
+		ORDER BY a.id DESC LIMIT 200`, a.officeOf(r), a.officeOf(r))
 	if err != nil {
 		http.Error(w, "gagal memuat audit", http.StatusInternalServerError)
 		return
@@ -2083,8 +2260,8 @@ func (a *App) auditExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	where := ` WHERE (u.office_id=? OR a.actor_id IS NULL)`
-	args := []any{a.officeOf(r)}
+	where := ` WHERE (a.office_id=? OR (a.office_id IS NULL AND u.office_id=?))`
+	args := []any{a.officeOf(r), a.officeOf(r)}
 	if q != "" {
 		where += ` AND (a.action LIKE ? OR a.entity LIKE ? OR a.entity_id LIKE ? OR u.name LIKE ?)`
 		like := "%" + q + "%"
@@ -2163,17 +2340,6 @@ func (a *App) officePage(w http.ResponseWriter, r *http.Request) {
 // strictChecklistEnabled reports whether the office enforces the strict
 // checklist gate. Fail-open (false) on any error so old DBs without the
 // office_flags table keep the legacy behavior.
-func (a *App) strictChecklistEnabled(officeID int64) bool {
-	if a.db == nil {
-		return false
-	}
-	var v int
-	if err := a.db.QueryRow(`SELECT strict_checklist FROM office_flags WHERE office_id=?`, officeID).Scan(&v); err != nil {
-		return false
-	}
-	return v == 1
-}
-
 func (a *App) officeSave(w http.ResponseWriter, r *http.Request) {
 	if !rbac.Has(mw.RoleOf(r), rbac.PermManageOffice) {
 		a.forbidden(w, r)
@@ -2289,15 +2455,20 @@ func (a *App) tasksPage(w http.ResponseWriter, r *http.Request) {
 		if out[i].RefType != "deed" || out[i].RefID <= 0 {
 			continue
 		}
-		var title, status, content sql.NullString
+		var title, status, content, kind sql.NullString
 		var ver sql.NullInt64
 		var locked sql.NullBool
-		_ = a.db.QueryRow(`SELECT title, status, version, LEFT(content,2000), locked FROM deed_drafts WHERE id=? AND office_id=?`,
-			out[i].RefID, a.officeOf(r)).Scan(&title, &status, &ver, &content, &locked)
+		_ = a.db.QueryRow(`SELECT title, status, version, LEFT(content,2000), locked, kind FROM deed_drafts WHERE id=? AND office_id=?`,
+			out[i].RefID, a.officeOf(r)).Scan(&title, &status, &ver, &content, &locked, &kind)
 		if title.Valid {
 			out[i].DeedTitle = title.String
 			out[i].DeedStatus = status.String
-			out[i].DeedPreview = safehtml.ToText(content.String)
+			if kind.String == "Will" && !willReader(mw.RoleOf(r)) {
+				out[i].DeedTitle = "(wasiat — akses terbatas)"
+				out[i].DeedPreview = ""
+			} else {
+				out[i].DeedPreview = safehtml.ToText(content.String)
+			}
 			if ver.Valid {
 				out[i].DeedVersion = int(ver.Int64)
 			}
@@ -2305,6 +2476,29 @@ func (a *App) tasksPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.render(w, r, "tasks", "Tugas", out)
+}
+
+// refInOffice verifies that a task reference (deed/request/client/file)
+// belongs to the caller's office. Prevents cross-tenant task links.
+func (a *App) refInOffice(refType string, id, officeID int64) bool {
+	var table string
+	switch refType {
+	case "deed":
+		table = "deed_drafts"
+	case "request":
+		table = "service_requests"
+	case "client":
+		table = "clients"
+	case "file":
+		table = "files"
+	default:
+		return false
+	}
+	var n int
+	if err := a.db.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE id=? AND office_id=?`, id, officeID).Scan(&n); err != nil {
+		return false
+	}
+	return n > 0
 }
 
 func (a *App) taskCreate(w http.ResponseWriter, r *http.Request) {
@@ -2334,11 +2528,12 @@ func (a *App) taskCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	var refID any
 	if refType != "" {
-		if n, err := strconv.ParseInt(r.FormValue("ref_id"), 10, 64); err == nil && n > 0 {
-			refID = n
-		} else {
-			refType = ""
+		n, err := strconv.ParseInt(r.FormValue("ref_id"), 10, 64)
+		if err != nil || n <= 0 || !a.refInOffice(refType, n, a.officeOf(r)) {
+			http.Error(w, "referensi tugas tidak ditemukan di kantor ini", http.StatusBadRequest)
+			return
 		}
+		refID = n
 	}
 	_, err := a.db.Exec(`INSERT INTO tasks(office_id, title, due_date, created_by, recurrence, ref_type, ref_id) VALUES(?,?,?,?,?,?,?)`,
 		a.officeOf(r), r.FormValue("title"), due, a.uid(r), rec, nullStrOpt(refType), refID)
@@ -2514,7 +2709,11 @@ func (a *App) search(w http.ResponseWriter, r *http.Request) {
 				out = append(out, hit{"Permohonan", title + " (" + status + ")", "/requests/" + strconv.FormatInt(id, 10)})
 			}
 		}
-		rows2, _ := a.db.Query(`SELECT id, title, status FROM deed_drafts WHERE office_id=? AND (title LIKE CONCAT('%',?,'%')) ORDER BY id DESC LIMIT 20`, a.officeOf(r), q)
+		deedFilter := ""
+		if !willReader(mw.RoleOf(r)) {
+			deedFilter = ` AND kind<>'Will'`
+		}
+		rows2, _ := a.db.Query(`SELECT id, title, status FROM deed_drafts WHERE office_id=? AND (title LIKE CONCAT('%',?,'%'))`+deedFilter+` ORDER BY id DESC LIMIT 20`, a.officeOf(r), q)
 		if rows2 != nil {
 			defer rows2.Close()
 			for rows2.Next() {
@@ -2606,8 +2805,16 @@ func (a *App) rolesPage(w http.ResponseWriter, r *http.Request) {
 		Name, Email, Role string
 	}
 	var users []urow
-	urows, _ := a.db.Query(`SELECT u.name, u.email, r.name FROM users u
-		JOIN roles r ON r.id=u.role_id ORDER BY r.name, u.name`)
+	// Cross-office list is super_admin only; office admins see their own
+	// staff. The global permission matrix itself is not tenant data.
+	var urows *sql.Rows
+	if mw.RoleOf(r) == rbac.RoleSuperAdmin {
+		urows, _ = a.db.Query(`SELECT u.name, u.email, r.name FROM users u
+			JOIN roles r ON r.id=u.role_id ORDER BY r.name, u.name`)
+	} else {
+		urows, _ = a.db.Query(`SELECT u.name, u.email, r.name FROM users u
+			JOIN roles r ON r.id=u.role_id WHERE u.office_id=? ORDER BY r.name, u.name`, a.officeOf(r))
+	}
 	if urows != nil {
 		defer urows.Close()
 		for urows.Next() {
@@ -2616,15 +2823,7 @@ func (a *App) rolesPage(w http.ResponseWriter, r *http.Request) {
 			users = append(users, u)
 		}
 	}
-	a.render(w, r, "roles", "Role & Permission", map[string]any{
+	a.render(w, r, "roles", "Peran & Izin", map[string]any{
 		"Roles": roles, "Perms": perms, "Granted": granted, "Users": users,
 	})
-}
-
-// notifCount is a template helper wired in render below.
-func (a *App) unreadCount(r *http.Request) int {
-	if id := a.uid(r); id != nil {
-		return notify.Unread(a.db, *id)
-	}
-	return 0
 }

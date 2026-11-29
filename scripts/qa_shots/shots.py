@@ -5,7 +5,7 @@ Output: docs/screenshots/uiux/*.png
 import os
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:8080"
+BASE = os.getenv("QA_BASE", "http://127.0.0.1:8080")
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
                    "docs", "screenshots", "uiux")
 
@@ -13,8 +13,10 @@ PAGES = [
     ("landing", "/", False),
     ("dashboard", "/app", True),
     ("clients", "/clients", True),
+    ("client_detail", "/clients/1", True),
     ("requests", "/requests", True),
     ("deeds", "/deeds", True),
+    ("deed_detail", "/deeds/1", True),
     ("repertorium", "/repertorium", True),
     ("documents", "/documents", True),
     ("finance", "/finance", True),

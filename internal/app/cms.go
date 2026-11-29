@@ -176,6 +176,8 @@ func (a *App) domainSave(w http.ResponseWriter, r *http.Request) {
 	office := a.officeOf(r)
 	st, _ := a.web.SiteOf(office)
 	st.PrimaryDomain = strings.ToLower(strings.TrimSpace(r.FormValue("primary_domain")))
+	// Flag situs untuk audit/metadata. Pengalihan HTTP→HTTPS sungguhan ada di
+	// middleware mw.RequireHTTPS, diaktifkan lewat env FORCE_HTTPS=true.
 	st.EnforceHTTPS = r.FormValue("enforce_https") == "1"
 	st.DomainVerified = r.FormValue("domain_verified") == "1"
 	if err := a.web.SaveSite(office, st); err != nil {
@@ -199,7 +201,7 @@ func (a *App) mediaPage(w http.ResponseWriter, r *http.Request) {
 	}
 	list, total, _ := a.web.ListMedia(a.officeOf(r), q.Get("q"), q.Get("folder"), q.Get("mime"), limit, offset)
 	pages := (total + limit - 1) / limit
-	a.render(w, r, "cms_media", "Media Library", map[string]any{
+	a.render(w, r, "cms_media", "Pustaka Media", map[string]any{
 		"Items": list, "Total": total, "Pages": pages, "Q": q.Get("q"),
 		"Folder": q.Get("folder"), "MIME": q.Get("mime"),
 	})
@@ -215,6 +217,7 @@ func (a *App) mediaUpload(w http.ResponseWriter, r *http.Request) {
 	if !a.requireWeb(w, r, rbac.PermWebMedia) {
 		return
 	}
+	capRequestBody(w, r, 14<<20)
 	if err := r.ParseMultipartForm(12 << 20); err != nil {
 		http.Error(w, "berkas terlalu besar (maks 10 MB)", http.StatusBadRequest)
 		return
@@ -242,6 +245,12 @@ func (a *App) mediaUpload(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	if mime == "image/svg+xml" {
+		if err := cms.ValidateSVG(raw); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	// Re-encode raster images (strip metadata/scripts); svg/webp/pdf pass through.
 	safe, iw, ih, err := cms.Reencode(mime, raw)
@@ -275,6 +284,13 @@ func (a *App) mediaUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "media.upload", Entity: "media", EntityID: strconv.FormatInt(id, 10), Detail: hdr.Filename})
 	http.Redirect(w, r, "/cms/media?flash=Media+diunggah", http.StatusSeeOther)
+}
+
+func clamp16(v uint32) uint16 {
+	if v > 65535 {
+		return 65535
+	}
+	return uint16(v)
 }
 
 // downscale box-averages raw PNG/JPEG bytes to max width w (pure Go, no deps).
@@ -311,7 +327,7 @@ func downscale(raw []byte, w int) []byte {
 					n++
 				}
 			}
-			out.Set(x, y, color.NRGBA64{R: uint16(r / n), G: uint16(g / n), B: uint16(bl / n), A: uint16(al / n)})
+			out.Set(x, y, color.NRGBA64{R: clamp16(r / n), G: clamp16(g / n), B: clamp16(bl / n), A: clamp16(al / n)})
 		}
 	}
 	var buf bytes.Buffer
@@ -367,6 +383,12 @@ func (a *App) mediaServe(w http.ResponseWriter, r *http.Request) {
 	defer rc.Close()
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if mime == "image/svg+xml" {
+		// Defence in depth: even a validation bypass cannot execute script
+		// when the SVG is opened directly from this origin.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	}
 	if strings.HasPrefix(mime, "image/") {
 		_, _ = io.Copy(w, rc)
 		return
@@ -398,6 +420,10 @@ func (a *App) mediaByRef(w http.ResponseWriter, r *http.Request) {
 	defer rc.Close()
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if mime == "image/svg+xml" {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	}
 	_, _ = io.Copy(w, rc)
 }
 

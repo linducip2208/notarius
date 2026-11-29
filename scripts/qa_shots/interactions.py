@@ -1,9 +1,11 @@
 """INTERACTION_TESTS 1-12 - klik-penuh browser, otomatis.
 Menutup gap P0 'klik-penuh browser manual belum'.
 """
+import os
+
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:8080"
+BASE = os.getenv("QA_BASE", "http://127.0.0.1:8080")
 results = []
 
 
@@ -63,15 +65,22 @@ with sync_playwright() as p:
     # 6. client tab — 5 tab berganti
     pg.goto(BASE + "/clients/1")
     pg.wait_for_load_state("networkidle")
-    tabs = ["#tab-info", "#tab-id", "#tab-doc", "#tab-svc", "#tab-act"]
+    tabs = ["#tab-info", "#tab-id", "#tab-doc", "#tab-svc", "#tab-fin",
+            "#tab-comms", "#tab-act", "#tab-set"]
     tab_ok = 0
+    bad_tabs = []
     for t in tabs:
         try:
-            pg.locator(f'a[href="{t}"]').click(timeout=5000)
-            tab_ok += 1
+            pg.locator(f'a.nav-link[href="{t}"]').first.click(timeout=5000)
+            pg.wait_for_timeout(150)
+            if pg.locator(t).is_visible():
+                tab_ok += 1
+            else:
+                bad_tabs.append(t)
         except Exception:
-            pass
-    step("6 klik 5 tab klien", tab_ok >= 4, f"{tab_ok}/5")
+            bad_tabs.append(t)
+    step("6 klik 8 tab klien", tab_ok == len(tabs),
+         f"{tab_ok}/{len(tabs)}" + (f" gagal:{','.join(bad_tabs)}" if bad_tabs else ""))
 
     # 7. filter+sort+page konsisten
     pg.goto(BASE + "/clients?q=&kind=&sort=name&page=1")
@@ -96,7 +105,18 @@ with sync_playwright() as p:
     except Exception as e:
         step("8 ekspor CSV klien", False, str(e)[:100])
 
-    # 9. deed baru (DRAFT) + sisip klausul → revisi tersimpan
+    # 9. pastikan ada klausul baku untuk diuji, lalu deed baru (DRAFT) + sisip klausul
+    pg.goto(BASE + "/templates")
+    pg.wait_for_load_state("networkidle")
+    try:
+        f = pg.locator('form[action="/clauses"]').first
+        f.locator('input[name=title]').fill("Klausul Uji Interaksi")
+        f.locator('input[name=body]').fill("Klausul uji interaksi untuk pembuktian sisip.")
+        f.locator('input[name=tags]').fill("uji,interaksi")
+        f.locator('button[type="submit"]').click()
+        pg.wait_for_load_state("networkidle")
+    except Exception as e:
+        step("90 seed klausul baku", False, str(e)[:100])
     pg.goto(BASE + "/deeds")
     pg.wait_for_load_state("networkidle")
     did = None
@@ -112,10 +132,15 @@ with sync_playwright() as p:
         did = m.group(1)
         pg.goto(f"{BASE}/deeds/{did}")
         pg.wait_for_load_state("networkidle")
-        # sisip klausul pertama bila ada
+        # sisip klausul pertama bila ada, lalu buktikan isi berubah
         ins = pg.locator('button:has-text("Sisipkan")').first
+        before = pg.locator("#deedbody").inner_text()
         if ins.count():
             ins.click()
+            pg.wait_for_timeout(200)
+        after = pg.locator("#deedbody").inner_text()
+        step("9a sisip klausul mengubah isi", ins.count() > 0 and after != before,
+             f"{len(before)}->{len(after)} char")
         pg.locator("#deedbody").click()
         pg.keyboard.press("End")
         pg.keyboard.type("\nUji interaksi 9.")
@@ -157,8 +182,10 @@ with sync_playwright() as p:
     try:
         pg.goto(BASE + "/app")
         pg.wait_for_load_state("networkidle")
+        pg.locator(".profile-trigger").first.click()
+        pg.wait_for_timeout(250)
         pg.locator('form[action="/logout"] button[type="submit"]').first.click()
-        pg.wait_for_load_state("networkidle")
+        pg.wait_for_url(BASE + "/login**", timeout=10000)
     except Exception:
         pass
     try:

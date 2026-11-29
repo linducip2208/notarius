@@ -27,6 +27,25 @@ func CheckPassword(hash, pw string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil
 }
 
+// dummyHash equalizes timing for unknown emails. Generating it once at
+// startup costs ~a quarter second; every unknown-email login then performs a
+// real bcrypt comparison instead of returning immediately.
+var dummyHash = func() []byte {
+	h, err := bcrypt.GenerateFromPassword([]byte("notaryos-timing-equalizer"), 12)
+	if err != nil {
+		return nil
+	}
+	return h
+}()
+
+// CheckPasswordDummy performs the same work as CheckPassword without a real
+// account, preventing user enumeration through response timing.
+func CheckPasswordDummy(pw string) {
+	if len(dummyHash) != 0 {
+		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pw))
+	}
+}
+
 // Session is a server-side session record.
 type Session struct {
 	Token     string
@@ -34,6 +53,10 @@ type Session struct {
 	Role      string
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	// Rotated is true when Get() upgraded a legacy plaintext session to a
+	// hashed one and issued a new cookie token. The HTTP layer must set the
+	// new cookie when this is true.
+	Rotated bool
 }
 
 // Store is an in-memory session store with expiry.
@@ -91,6 +114,18 @@ func (s *Store) Revoke(token string) {
 	s.mu.Lock()
 	delete(s.sessions, token)
 	s.mu.Unlock()
+}
+
+// RevokeAll drops every in-memory session for one user.
+func (s *Store) RevokeAll(userID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for tok, sess := range s.sessions {
+		if sess.UserID == userID {
+			delete(s.sessions, tok)
+		}
+	}
+	return nil
 }
 
 // NewCSRFToken generates a per-form CSRF token.

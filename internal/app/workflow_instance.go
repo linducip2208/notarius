@@ -377,7 +377,7 @@ func (a *App) workflowStepOverdue(officeID int64) []wfStepOverdue {
 // tugas masih OPEN. Langkah yang sudah DONE menutup tugasnya (lihat
 // workflowStep di bawah, meniru dms.go menutup tugas SLA di status terminal).
 func (a *App) workflowSLAEscalate(w http.ResponseWriter, r *http.Request) {
-	if !a.requireStaff(w, r) {
+	if !a.requireWrite(w, r) {
 		return
 	}
 	office := a.officeOf(r)

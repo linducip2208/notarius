@@ -3,10 +3,11 @@ Admin membuat 1 pengguna per peran, lalu tiap peran login dan GET rute.
 Harapan dihitung dari rbac.go (sumber kebenaran izin).
 Bukti: docs/qa/PERMISSION_MATRIX.md
 """
+import os
 import time
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:8080"
+BASE = os.getenv("QA_BASE", "http://127.0.0.1:8080")
 ADMIN = ("admin@contoh.id", "Admin123!")
 PW = "Matrix1234"
 OUT = r"D:\project laravel\notaris\docs\qa\PERMISSION_MATRIX.md"

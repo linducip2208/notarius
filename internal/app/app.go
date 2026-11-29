@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -96,6 +98,10 @@ type App struct {
 	ocr      ocr.Provider
 	files    storage.Store
 	pool     *workers.Pool
+
+	workerCtx    context.Context
+	workerCancel context.CancelFunc
+	workerWG     sync.WaitGroup
 }
 
 // Page is template data for every Tabler page.
@@ -152,6 +158,12 @@ func New(cfg config.Config, db *sql.DB, log *slog.Logger) (*App, error) {
 		"cmsHTML":   func(s string) template.HTML { return template.HTML(cms.SanitizeHTML(s)) },
 		"plaintext": func(s string) string { return safehtml.ToText(s) },
 		"sub":       func(a, b int64) int64 { return a - b },
+		"deref": func(p *int64) int64 {
+			if p == nil {
+				return 0
+			}
+			return *p
+		},
 		// refLink renders a safe deep-link for task context references.
 		"refLink": func(typ string, id int64) template.HTML {
 			if id <= 0 {
@@ -188,6 +200,7 @@ func New(cfg config.Config, db *sql.DB, log *slog.Logger) (*App, error) {
 		files:    fstore,
 		pool:     workers.New(4, log),
 	}
+	a.workerCtx, a.workerCancel = context.WithCancel(context.Background())
 	mw.SetTrustedProxies(cfg.TrustedProxies)
 	if tp, err := ocr.NewTesseract(cfg.OCRBinary); err != nil {
 		a.ocr = ocr.NoopProvider{Reason: "atur OCR_BINARY di .env setelah menginstal Tesseract (lihat docs/BLOCKERS.md)"}
@@ -210,21 +223,38 @@ func New(cfg config.Config, db *sql.DB, log *slog.Logger) (*App, error) {
 		a.uploads = files.NewStore(db, a.files, a.ocr)
 		a.web = cms.NewStore(db)
 		// Session hygiene: hapus sesi kedaluwarsa tiap jam (best-effort, B-07).
-		if sqls, ok := a.sessions.(*auth.SQLStore); ok {
+		if _, ok := a.sessions.(*auth.SQLStore); ok {
+			a.workerWG.Add(1)
 			go func() {
+				defer a.workerWG.Done()
 				t := time.NewTicker(time.Hour)
 				defer t.Stop()
-				for range t.C {
-					_, _ = sqls.Cleanup()
+				for {
+					select {
+					case <-a.workerCtx.Done():
+						return
+					case <-t.C:
+						a.RunMaintenance()
+					}
 				}
 			}()
 		}
-		// Pengingat operasional harian (janji H-1, invoice telat, tugas mendesak).
+		// Pengingat operasional harian. The cross-instance lock prevents
+		// duplicate notifications when more than one app instance runs.
+		a.workerWG.Add(1)
 		go func() {
+			defer a.workerWG.Done()
 			t := time.NewTicker(24 * time.Hour)
 			defer t.Stop()
-			for range t.C {
-				a.runReminders()
+			for {
+				select {
+				case <-a.workerCtx.Done():
+					return
+				case <-t.C:
+					if err := a.runRemindersLocked(a.workerCtx); err != nil && err != errJobBusy {
+						a.log.Error("reminder worker", "err", err)
+					}
+				}
 			}
 		}()
 	}
@@ -257,7 +287,7 @@ func (a *App) runReminders() (appt, overdue, tasks, sla int) {
 		// Orang & dokumen: ultah, identitas kedaluwarsa, review wasiat tahunan (tercatat terpisah).
 		pb, pe, pw, _ := remind.RunPeople(a.db, oid, deliver.FromEnv())
 		if n := pb + pe + pw; n > 0 {
-			a.audit.Record(audit.Entry{Action: "reminders.people", Entity: "office", EntityID: strconv.FormatInt(oid, 10), Detail: fmt.Sprintf("ultah=%d id-exp=%d wasiat=%d", pb, pe, pw)})
+			a.audit.Record(audit.Entry{Action: "reminders.people", Entity: "office", EntityID: strconv.FormatInt(oid, 10), Detail: fmt.Sprintf("ultah=%d id-exp=%d wasiat=%d", pb, pe, pw), OfficeID: officePtr(oid)})
 		}
 		// Ringkasan pagi per staf.
 		_, _ = remind.Digest(a.db, oid, deliver.FromEnv())
@@ -269,6 +299,60 @@ func (a *App) runReminders() (appt, overdue, tasks, sla int) {
 		sla += a.notifyExpiring(oid)
 	}
 	return appt, overdue, tasks, sla
+}
+
+var errJobBusy = errors.New("job sedang berjalan di instance lain")
+
+// runRemindersLocked wraps the nightly reminder scan in a MySQL named lock
+// held on a dedicated connection. Multiple app instances therefore cannot
+// send the same reminder batch twice.
+func (a *App) runRemindersLocked(ctx context.Context) error {
+	if a.db == nil {
+		return errors.New("database unavailable")
+	}
+	conn, err := a.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	var got int
+	if err := conn.QueryRowContext(ctx, `SELECT GET_LOCK('notaryos_reminders', 0)`).Scan(&got); err != nil {
+		return err
+	}
+	if got != 1 {
+		return errJobBusy
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.Background(), `SELECT RELEASE_LOCK('notaryos_reminders')`)
+	}()
+	a.runReminders()
+	return nil
+}
+
+// Close stops background workers and waits for them to exit. Call after the
+// HTTP server has been shut down.
+func (a *App) Close() {
+	if a.workerCancel != nil {
+		a.workerCancel()
+	}
+	a.workerWG.Wait()
+	a.pool.Shutdown()
+}
+
+// RunMaintenance applies retention deletes: expired sessions, pre-038 plaintext
+// sessions older than 24 hours (a hard stop for the migration window), and
+// brute-force history older than 30 days. Every statement is idempotent, so it
+// is safe to run from more than one instance. The background worker calls it
+// hourly; tests call it directly.
+func (a *App) RunMaintenance() {
+	if a.db == nil {
+		return
+	}
+	if sqls, ok := a.sessions.(*auth.SQLStore); ok {
+		_, _ = sqls.Cleanup()
+	}
+	_, _ = a.db.Exec(`DELETE FROM sessions WHERE token_hash IS NULL AND created_at < DATE_SUB(NOW(), INTERVAL 24 HOUR)`)
+	_, _ = a.db.Exec(`DELETE FROM login_attempts WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)`)
 }
 
 func (a *App) officeOf(r *http.Request) int64 {
@@ -472,7 +556,11 @@ func (a *App) notFound(w http.ResponseWriter, r *http.Request) {
 func (a *App) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(mw.SecurityHeaders)
-	r.Use(mw.LoadSession(a.sessions, a.cfg.SessionName))
+	r.Use(mw.CSPNonce)
+	if a.cfg.ForceHTTPS {
+		r.Use(mw.RequireHTTPS)
+	}
+	r.Use(mw.LoadSession(a.sessions, a.cfg.SessionName, a.cfg.TLSCookie))
 	r.Use(a.readOnly)
 	limiter := mw.NewRateLimiter(10, time.Minute)
 	loginLimiter := mw.NewRateLimiter(20, time.Minute) // lockout akun 5x/15mnt tetap jadi perlindungan utama
@@ -536,6 +624,7 @@ func (a *App) Router() http.Handler {
 		p.Use(mw.RequireAuth)
 		p.Use(mw.CSRF(a.sessions, a.cfg.SessionName))
 		p.Post("/logout", a.logout)
+		p.Post("/logout/all", a.logoutAll)
 		p.Get("/app", a.dashboard)
 		p.Get("/dashboard", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/app", http.StatusFound)
@@ -566,6 +655,7 @@ func (a *App) Router() http.Handler {
 		p.Post("/requests", a.requestCreate)
 		p.Get("/requests/{id}", a.requestDetail)
 		p.Post("/requests/{id}/move", a.requestMove)
+		p.Post("/requests/{id}/assign", a.requestAssign)
 		p.Post("/requests/{id}/corp", a.corpSave)
 		p.Post("/requests/{id}/corp/legal", a.corpLegalSave)
 		p.Post("/requests/{id}/shareholders", a.shareholderAdd)
@@ -639,6 +729,7 @@ func (a *App) Router() http.Handler {
 		p.Get("/reports/bulanan", a.reportsBulanan)
 		p.Get("/settings", a.settings)
 		p.Post("/settings/avatar", a.avatarUpload)
+		p.With(loginLimiter.Limit).Post("/settings/password", a.passwordChange)
 		p.Get("/avatar", a.avatarServe)
 		// Website CMS + White Label (standalone per kantor).
 		p.Get("/cms", a.cmsDashboard)
@@ -844,15 +935,22 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "form tidak valid", http.StatusBadRequest)
 		return
 	}
-	email := r.FormValue("email")
+	// Normalize before lockout counters: MySQL email comparison is
+	// case-insensitive, so counter keys must be too (case-variation bypass).
+	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
 	ip := clientIPOf(r)
 	// Penguncian akun: 5 gagal dalam 15 menit (per email+IP) → tolak 15 menit.
 	// Kunci per pasangan email+IP agar penyerang tak bisa mengunci korban dari IP lain.
 	var fails int
 	_ = a.db.QueryRow(`SELECT COUNT(*) FROM login_attempts WHERE email=? AND ip=? AND success=0 AND created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)`, email, ip).Scan(&fails)
-	if fails >= 5 {
+	// Separate account-wide ceiling: rotating IP addresses must not turn the
+	// per-(email,IP) lockout into unlimited password guessing. The higher
+	// threshold keeps deliberate lockout of a known victim expensive.
+	var failsEmail int
+	_ = a.db.QueryRow(`SELECT COUNT(*) FROM login_attempts WHERE email=? AND success=0 AND created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)`, email).Scan(&failsEmail)
+	if fails >= 5 || failsEmail >= 20 {
 		a.audit.Record(audit.Entry{Action: "login.locked", Entity: "user", EntityID: email, Detail: ip})
-		a.render(w, r, "login", "Masuk — SaktiNotaris", map[string]string{"Error": "Akun terkunci sementara setelah 5x gagal (15 menit). Coba lagi nanti.", "Email": email})
+		a.render(w, r, "login", "Masuk — SaktiNotaris", map[string]string{"Error": "Terlalu banyak percobaan masuk. Coba lagi dalam 15 menit.", "Email": email})
 		return
 	}
 	u, err := a.users.Authenticate(email, r.FormValue("password"))
@@ -868,6 +966,10 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	// Step-up: accounts with TOTP enrolled must pass a second factor.
 	if a.users.MFAEnabled(u.ID) {
 		tok := a.signPendingMFA(u.ID)
+		if tok == "" {
+			http.Error(w, "MFA aktif tetapi kunci server (NOTARYOS_FIELD_KEY) belum dikonfigurasi", http.StatusServiceUnavailable)
+			return
+		}
 		http.SetCookie(w, &http.Cookie{Name: a.cfg.SessionName + "_mfa", Value: tok, Path: "/",
 			HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: a.cfg.TLSCookie, MaxAge: 300})
 		http.Redirect(w, r, "/mfa/verify", http.StatusSeeOther)
@@ -895,6 +997,26 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	uid := u.ID
 	a.audit.Record(audit.Entry{ActorID: &uid, Action: "login", Entity: "user", EntityID: strconv.FormatInt(u.ID, 10), OfficeID: u.OfficeID})
 	http.Redirect(w, r, "/app", http.StatusSeeOther)
+}
+
+// logoutAll revokes every session for the signed-in user (lost device,
+// privilege change, suspected token theft).
+func (a *App) logoutAll(w http.ResponseWriter, r *http.Request) {
+	uid := a.uid(r)
+	if uid == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if err := a.sessions.RevokeAll(*uid); err != nil {
+		a.log.Error("revoke all sessions", "err", err)
+		http.Error(w, "gagal mengakhiri semua sesi", http.StatusInternalServerError)
+		return
+	}
+	a.audit.Record(audit.Entry{ActorID: uid, Action: "logout.all", Entity: "user",
+		EntityID: strconv.FormatInt(*uid, 10), OfficeID: officePtr(a.officeOf(r))})
+	http.SetCookie(w, &http.Cookie{Name: a.cfg.SessionName, Path: "/", MaxAge: -1,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: a.cfg.TLSCookie})
+	http.Redirect(w, r, "/login?flash=Semua+sesi+telah+diakhiri", http.StatusSeeOther)
 }
 
 func (a *App) logout(w http.ResponseWriter, r *http.Request) {
@@ -1120,25 +1242,25 @@ func docSteps() []docStep {
 			[]string{"Buka /clients → + Tambah Klien → isi jenis, nama, NIK/NPWP, telepon, email, alamat", "Peringatan duplikat otomatis: telepon sama / nama mirip (SOUNDS LIKE) → gabungkan via Merge", "Untuk PT/CV: lanjut isi Pemegang Saham, Pengurus & Beneficial Owner (BO, TPPU/PEP) di detail permohonan"},
 			"NIK/NPWP wajib valid. Data ganda merusak repertorium — selalu cek peringatan duplikat dulu.",
 			"Tambah klien sekarang", "/clients"},
-		{"ocr-proses", "2. Upload Dokumen & OCR", "notarius-doc-ocr.jpg", "Upload berkas dan proses OCR di Document Center",
-			"Unggah KTP, KK, NPWP & pendukung ke Document Center — OCR lokal Tesseract membantu membaca.",
-			[]string{"Buka detail klien → tab Dokumen → Unggah (JPG/PNG/WebP/PDF, maks 100MB, privat per kantor)", "Klik Jalankan OCR di /documents → status PENDING → DONE/FAILED + hash SHA-256", "Hasil + provenance (engine, versi, waktu) tersimpan di riwayat AI"},
+		{"ocr-proses", "2. Unggah Dokumen & OCR", "notarius-doc-ocr.jpg", "Unggah berkas dan proses OCR di pusat dokumen",
+			"Unggah KTP, KK, NPWP & pendukung ke pusat dokumen — OCR lokal Tesseract membantu membaca.",
+			[]string{"Buka detail klien → tab Dokumen → Unggah (JPG/PNG/WebP/PDF, maks 100MB, privat per kantor)", "Klik Jalankan OCR di /dms/ocr → status PENDING → DONE/FAILED + hash SHA-256", "Hasil + provenance (engine, versi, waktu) tersimpan di riwayat AI"},
 			"OCR hanya membantu baca. Stempel / tulisan tangan sering salah baca — wajib verifikasi manusia.",
-			"Buka Document Center", "/documents"},
+			"Buka antrean OCR", "/dms/ocr"},
 		{"review-verifikasi", "3. Verifikasi Manusia", "notarius-doc-review.jpg", "Staf memverifikasi identitas sebelum dipakai ke akta",
 			"Bandingkan hasil OCR dengan fisik dokumen, lalu sahkan — tercatat siapa & kapan.",
 			[]string{"Buka berkas → cocokkan NIK/nama dengan dokumen asli", "Klik Verifikasi — tersimpan verified_by / verified_at + audit log", "Hanya identitas Sudah Diverifikasi yang bisa ditarik ke draf akta"},
 			"OCR tidak pernah auto-verify. Tanpa verifikasi manusia, data tidak boleh masuk akta.",
 			"Verifikasi identitas", "/clients"},
-		{"permohonan-layanan", "4. Permohonan & Workflow Layanan", "notarius-doc-permohonan.svg", "Buat permohonan layanan dan gerakkan status workflow",
+		{"permohonan-layanan", "4. Permohonan & Alur Layanan", "notarius-doc-permohonan.svg", "Buat permohonan layanan dan gerakkan status alur kerja",
 			"Pilih klien + katalog 32 layanan → buat permohonan → gerakkan 9 status hingga selesai.",
-			[]string{"Buka /requests → pilih Klien + Layanan + judul → Buat", "Gerakkan status: DRAFT → SUBMITTED → IN_REVIEW → APPROVED → IN_PROGRESS → COMPLETED (transisi legal divalidasi)", "Untuk korporat: isi Data Korporat, Legal AHU/OSS checklist + bukti di tab yang sama; atur Janji/Reminder bila perlu"},
+			[]string{"Buka /requests → pilih Klien + Layanan + judul → Buat", "Gerakkan status: DRAFT → SUBMITTED → IN_REVIEW → APPROVED → IN_PROGRESS → COMPLETED (transisi legal divalidasi)", "Untuk korporat: isi Data Korporat, checklist Legal AHU/OSS + bukti di tab yang sama; atur Janji/Reminder bila perlu"},
 			"Status tidak bisa loncat. Bukti AHU/OSS hanya checklist asistensi — bukan klaim pengajuan otomatis.",
 			"Buat permohonan", "/requests"},
 		{"akta-template", "5. Draf Akta dari Template", "notarius-doc-akta.svg", "Buat draf akta berversi dari template yang disetujui notaris",
-			"Semua akta hanya dari template Approved — revisi berversi, review, lalu kunci final.",
-			[]string{"Buka /deeds → Buat draf → pilih Template Approved (variabel {{nama}} terisi dari identitas terverifikasi)", "Simpan revisi → versi tercatat + hash; klik Preview / missing-vars sebelum kirim", "Kirim Review → notaris Approve + nomor akta → terkunci; ekspor PDF/DOCX (watermark DRAFT bila belum sah)"},
-			"Template Draft tidak bisa dipakai. Pengesahan hanya oleh peran notaris — staf hanya sampai Review.",
+			"Semua akta hanya dari template berstatus APPROVED — revisi berversi, tinjauan, lalu kunci final.",
+			[]string{"Buka /deeds → Buat draf → pilih template berstatus APPROVED (variabel {{nama}} terisi dari identitas terverifikasi)", "Simpan revisi → versi tercatat + hash; klik Pratinjau / missing-vars sebelum kirim", "Kirim tinjauan → notaris menyetujui + nomor akta → terkunci; ekspor PDF/DOCX (tanda air DRAFT bila belum sah)"},
+			"Template berstatus DRAFT tidak bisa dipakai. Pengesahan hanya oleh peran notaris — staf hanya sampai tinjauan.",
 			"Buat draf akta", "/deeds"},
 		{"dokumen-sah", "6. Register Resmi: Repertorium, Protokol, Legalisasi", "notarius-doc-register.svg", "Repertorium, protokol dan legalisasi tercatat otomatis dan manual",
 			"Akta yang disahkan otomatis masuk repertorium — protokol & legalisasi dicatat di registernya.",
@@ -1147,14 +1269,14 @@ func docSteps() []docStep {
 			"Lihat repertorium", "/repertorium"},
 		{"keuangan-invoice", "7. Invoice, Bayar & Rekonsiliasi Bank", "notarius-doc-keuangan.svg", "Buat invoice multi-baris, catat pembayaran dan rekonsiliasi bank",
 			"Invoice rupiah presisi (int64) + PPN 11% otomatis — kelebihan bayar ditolak sistem.",
-			[]string{"Buka /finance → Invoice Baru (multi-baris) → PPN otomatis → kirim ke klien", "Catat pembayaran per invoice — anti-overpay; void tercatat audit", "Impor mutasi di /finance/bank → auto-match → cocok manual; pantau Piutang & Penerimaan bulan berjalan"},
-			"Jangan hapus invoice lunas — gunakan Void agar jejak audit utuh.",
+			[]string{"Buka /finance → Invoice Baru (multi-baris) → PPN otomatis → kirim ke klien", "Catat pembayaran per invoice — tolak kelebihan bayar; pembatalan tercatat audit", "Impor mutasi di /finance/bank → cocok otomatis → konfirmasi manual; pantau Piutang & Penerimaan bulan berjalan"},
+			"Jangan hapus invoice lunas — batalkan agar jejak audit utuh.",
 			"Buka keuangan", "/finance"},
-		{"portal-pantau", "8. Portal Klien & Dashboard Laporan", "notarius-doc-legal.jpg", "Klien pantau mandiri, pimpinan pantau operasional real-time",
+		{"portal-pantau", "8. Portal Klien & Dasbor Laporan", "notarius-doc-legal.jpg", "Klien pantau mandiri, pimpinan pantau operasional real-time",
 			"Klien hanya lihat datanya sendiri — pimpinan lihat angka real-query tanpa fabrikasi.",
-			[]string{"Klien login → /portal: status permohonan, draf akta terkait & invoice + konfirmasi bayar + unduh kwitansi", "Pimpinan → /app dashboard: pending/aktif/selesai, piutang, agenda hari ini + grafik 6/12 bulan", "Laporan /reports + /metrics: semua angka dari query langsung — bukan contoh statis"},
+			[]string{"Klien login → /portal: status permohonan, draf akta terkait & invoice + konfirmasi bayar + unduh kwitansi", "Pimpinan → /app dasbor: tertunda/aktif/selesai, piutang, agenda hari ini + grafik 6/12 bulan", "Laporan /reports + /metrics: semua angka dari query langsung — bukan contoh statis"},
 			"Isolasi portal ditegakkan server-side. Akun klien yang belum ditautkan tidak melihat data apa pun.",
-			"Pantau dashboard", "/app"},
+			"Pantau dasbor", "/app"},
 	}
 }
 
@@ -1200,6 +1322,7 @@ func (a *App) docsStep(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 	office := a.officeOf(r)
+	willOK := willReader(mw.RoleOf(r))
 	pending, active, completed := 0, 0, 0
 	var outstanding int64
 	var monthRev int64
@@ -1305,14 +1428,18 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 				pendingWork = append(pendingWork, work{"Berkas", t + " — dokumen belum lengkap", "/requests/" + strconv.FormatInt(id, 10)})
 			}
 		}
-		rows2, _ := a.db.Query(`SELECT id, title FROM deed_drafts WHERE office_id=? AND status='IN_REVIEW' ORDER BY id DESC LIMIT 5`, office)
+		willFilter := ""
+		if !willOK {
+			willFilter = ` AND kind<>'Will'`
+		}
+		rows2, _ := a.db.Query(`SELECT id, title FROM deed_drafts WHERE office_id=? AND status='IN_REVIEW'`+willFilter+` ORDER BY id DESC LIMIT 5`, office)
 		if rows2 != nil {
 			defer rows2.Close()
 			for rows2.Next() {
 				var id int64
 				var t string
 				_ = rows2.Scan(&id, &t)
-				pendingWork = append(pendingWork, work{"Review", t + " — menunggu persetujuan notaris", "/deeds/" + strconv.FormatInt(id, 10)})
+				pendingWork = append(pendingWork, work{"Tinjauan", t + " — menunggu persetujuan notaris", "/deeds/" + strconv.FormatInt(id, 10)})
 			}
 		}
 		rows3, _ := a.db.Query(`SELECT number FROM invoices WHERE office_id=? AND status IN ('ISSUED','PARTIAL') ORDER BY id DESC LIMIT 5`, office)
@@ -1335,8 +1462,8 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		canWill := willReader(mw.RoleOf(r))
 		rows, _ := a.db.Query(`SELECT a.action, COALESCE(u.name,'sistem'), a.created_at, a.entity, a.entity_id
 			FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
-			WHERE (u.office_id=? OR a.actor_id IS NULL)
-			ORDER BY a.id DESC LIMIT 10`, office)
+			WHERE a.office_id=? OR (a.office_id IS NULL AND u.office_id=?)
+			ORDER BY a.id DESC LIMIT 10`, office, office)
 		if rows != nil {
 			defer rows.Close()
 			link := map[string]string{"client": "/clients/", "service_request": "/requests/", "deed": "/deeds/", "invoice": "/finance", "will": "/wills", "gov_submission": "/gov"}
@@ -1424,7 +1551,11 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		// legalisasi HANDED_OVER via proxy completed_at hari ini).
 		// Best-effort: tabel 031 belum ada → gagal query = widget
 		// disembunyikan template (mirip SLA di atas).
-		if rows, err := a.db.Query(`SELECT d.id, d.title FROM deed_drafts d WHERE d.office_id=? AND d.status IN ('APPROVED','SIGNED') AND NOT EXISTS (SELECT 1 FROM deed_handovers h WHERE h.deed_id=d.id AND h.office_id=?) ORDER BY d.id DESC LIMIT 5`, office, office); err == nil && rows != nil {
+		willFilter := ""
+		if !willOK {
+			willFilter = ` AND d.kind<>'Will'`
+		}
+		if rows, err := a.db.Query(`SELECT d.id, d.title FROM deed_drafts d WHERE d.office_id=? AND d.status IN ('APPROVED','SIGNED')`+willFilter+` AND NOT EXISTS (SELECT 1 FROM deed_handovers h WHERE h.deed_id=d.id AND h.office_id=?) ORDER BY d.id DESC LIMIT 5`, office, office); err == nil && rows != nil {
 			func() {
 				defer rows.Close()
 				for rows.Next() {
@@ -1668,7 +1799,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 			planName = "LITE"
 		}
 	}
-	a.render(w, r, "dashboard", "Dashboard", map[string]any{
+	a.render(w, r, "dashboard", "Dasbor", map[string]any{
 		"Pending": pending, "Active": active, "Completed": completed,
 		"Outstanding": outstanding, "Revenue": monthRev, "Recent": recent,
 		"Role": mw.RoleOf(r), "Today": today, "Notifs": notifs,
@@ -1815,20 +1946,57 @@ func (a *App) clientExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", "attachment; filename=\"klien.csv\"")
 	w.Write([]byte("\xef\xbb\xbf"))
 	fmt.Fprintln(w, "ID,Registrasi,Nama,Jenis,Status,Telepon,Email,NPWP,NIK(4 digit),Domisili,Dibuat")
+	// Batch lookup instead of two queries per row (this export may return up
+	// to 5000 clients; the old loop issued ~10.000 round-trips).
+	type exportMeta struct{ Reg, Status, Domicile string }
+	meta := map[int64]exportMeta{}
+	last4 := map[int64]string{}
+	if len(list) > 0 {
+		ids := make([]any, 0, len(list)+1)
+		ids = append(ids, a.officeOf(r))
+		ph := make([]string, 0, len(list))
+		for _, c := range list {
+			ids = append(ids, c.ID)
+			ph = append(ph, "?")
+		}
+		if rows, err := a.db.Query(`SELECT id, COALESCE(reg_number,''), COALESCE(status,'ACTIVE'), COALESCE(domicile_address,'')
+			FROM clients WHERE office_id=? AND id IN (`+strings.Join(ph, ",")+`)`, ids...); err == nil {
+			for rows.Next() {
+				var id int64
+				var m exportMeta
+				if err := rows.Scan(&id, &m.Reg, &m.Status, &m.Domicile); err == nil {
+					meta[id] = m
+				}
+			}
+			rows.Close()
+		}
+		if rows, err := a.db.Query(`SELECT client_id, nik_last4 FROM identities
+			WHERE client_id IN (`+strings.Join(ph, ",")+`) AND nik_last4 IS NOT NULL ORDER BY id`, ids[1:]...); err == nil {
+			for rows.Next() {
+				var id int64
+				var l4 string
+				if err := rows.Scan(&id, &l4); err == nil {
+					if _, exists := last4[id]; !exists {
+						last4[id] = l4
+					}
+				}
+			}
+			rows.Close()
+		}
+	}
 	for _, c := range list {
-		full, _ := a.clients.GetFull(a.officeOf(r), c.ID)
-		last4 := ""
-		if ids, _ := a.clients.Identities(c.ID); len(ids) > 0 {
-			last4 = ids[0].NIKLast4
+		m := meta[c.ID]
+		if m.Status == "" {
+			m.Status = "ACTIVE"
 		}
 		masked := "••••"
-		if last4 != "" {
-			masked = "••••" + last4
+		if l4 := last4[c.ID]; l4 != "" {
+			masked = "••••" + l4
 		}
 		fmt.Fprintf(w, "%d,\"%s\",\"%s\",%s,%s,%s,%s,%s,%s,\"%s\",%s\n", c.ID,
-			strings.ReplaceAll(full.RegNumber, `"`, `""`),
-			strings.ReplaceAll(c.FullName, `"`, `""`), c.Kind, full.Status, c.Phone, c.Email,
-			c.NPWP, masked, strings.ReplaceAll(full.Domicile, `"`, `""`), c.CreatedAt)
+			strings.ReplaceAll(m.Reg, `"`, `""`),
+			strings.ReplaceAll(c.FullName, `"`, `""`), c.Kind, m.Status, c.Phone, c.Email,
+			c.NPWP, masked, strings.ReplaceAll(m.Domicile, `"`, `""`), c.CreatedAt)
 	}
 	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "client.export", Entity: "client", EntityID: "csv"})
 }
@@ -2043,6 +2211,37 @@ func (a *App) requestList(w http.ResponseWriter, r *http.Request) {
 	}
 	clientID, _ := strconv.ParseInt(r.URL.Query().Get("client"), 10, 64)
 	list, _ := a.reqs.List(a.officeOf(r), r.URL.Query().Get("status"), clientID)
+	// "Tugas Saya" is a presentation filter over the already office-scoped
+	// list; no extra authorization surface.
+	mine := r.URL.Query().Get("assigned") == "me"
+	if mine {
+		uid := a.uid(r)
+		kept := list[:0]
+		for _, it := range list {
+			if uid != nil && it.AssigneeID != nil && *it.AssigneeID == *uid {
+				kept = append(kept, it)
+			}
+		}
+		list = kept
+	}
+	// Workload summary: active vs total per assignee (office-scoped).
+	type workloadRow struct {
+		Name          string
+		Total, Active int
+	}
+	var workload []workloadRow
+	if rs, err := a.db.Query(`SELECT COALESCE(u.name,'Belum ditetapkan') AS nama, COUNT(*) AS total,
+			COALESCE(SUM(r.status IN ('SUBMITTED','IN_REVIEW','NEED_DOCS','APPROVED','IN_PROGRESS')),0) AS aktif
+		FROM service_requests r LEFT JOIN users u ON u.id=r.assignee_id
+		WHERE r.office_id=? GROUP BY u.id, u.name ORDER BY aktif DESC, total DESC, nama`, a.officeOf(r)); err == nil {
+		defer rs.Close()
+		for rs.Next() {
+			var w workloadRow
+			if err := rs.Scan(&w.Name, &w.Total, &w.Active); err == nil {
+				workload = append(workload, w)
+			}
+		}
+	}
 	svcs, _ := a.reqs.Services()
 	cl, _ := a.clients.List(a.officeOf(r), "", 200)
 	// Fokus Notaris: layanan Notaris di grup atas, PPAT di grup bawah.
@@ -2060,7 +2259,7 @@ func (a *App) requestList(w http.ResponseWriter, r *http.Request) {
 			clientName = c.FullName
 		}
 	}
-	a.render(w, r, "requests", "Permohonan", map[string]any{"Requests": list, "Services": svcs, "NotarySvcs": notarySvcs, "PpatSvcs": ppatSvcs, "Clients": cl, "ClientName": clientName, "St": r.URL.Query().Get("status"), "ClientID": clientID})
+	a.render(w, r, "requests", "Permohonan", map[string]any{"Requests": list, "Services": svcs, "NotarySvcs": notarySvcs, "PpatSvcs": ppatSvcs, "Clients": cl, "ClientName": clientName, "St": r.URL.Query().Get("status"), "ClientID": clientID, "Mine": mine, "Workload": workload})
 }
 
 func (a *App) requestCreate(w http.ResponseWriter, r *http.Request) {
@@ -2206,6 +2405,17 @@ func (a *App) deedList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list, _ := a.deeds.List(a.officeOf(r), r.URL.Query().Get("status"))
+	// Wills are restricted to notary/auditor; never list even their titles
+	// to staff/finance roles.
+	if !willReader(mw.RoleOf(r)) {
+		kept := list[:0]
+		for _, d := range list {
+			if d.Kind != "Will" {
+				kept = append(kept, d)
+			}
+		}
+		list = kept
+	}
 	// Filter kind di Go (tanpa ubah signature Store.List): cocokkan persis
 	// dengan nilai ENUM kind agar aman dari injeksi (perbandingan string Go).
 	kind := r.URL.Query().Get("kind")
@@ -2878,7 +3088,7 @@ func (a *App) ppatBlanko(w http.ResponseWriter, r *http.Request) {
 	var d data
 	var deedID sql.NullInt64
 	var aktaDate sql.NullString
-	_ = a.db.QueryRow(`SELECT akta_no, DATE_FORMAT(akta_date,'%d %B %Y'), jenis,
+	_ = a.db.QueryRow(`SELECT akta_no, DATE_FORMAT(akta_date,'%d %b %Y'), jenis,
 		COALESCE(penjual,''), COALESCE(pembeli,''),
 		TRIM(CONCAT(COALESCE(objek_sertifikat,''),' ',COALESCE(objek_luas,''),' ',COALESCE(objek_lokasi,''))),
 		status, COALESCE(bpn_receipt,''), deed_id
@@ -2967,6 +3177,33 @@ func (a *App) financePage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// Batch first invoice line for DP/PELUNASAN badges. The previous loop did
+	// one query per invoice (200 invoices = 200 round-trips).
+	firstLine := map[int64]string{}
+	if len(invs) > 0 {
+		args := make([]any, 0, len(invs)+1)
+		args = append(args, a.officeOf(r))
+		ph := make([]string, 0, len(invs))
+		for _, iv := range invs {
+			args = append(args, iv.ID)
+			ph = append(ph, "?")
+		}
+		if rs, err := a.db.Query(`SELECT i.id, l.description FROM invoices i
+			JOIN invoice_lines l ON l.invoice_id=i.id
+			WHERE i.office_id=? AND i.id IN (`+strings.Join(ph, ",")+`)
+			ORDER BY i.id, l.id`, args...); err == nil {
+			for rs.Next() {
+				var id int64
+				var desc string
+				if err := rs.Scan(&id, &desc); err == nil {
+					if _, exists := firstLine[id]; !exists {
+						firstLine[id] = desc
+					}
+				}
+			}
+			rs.Close()
+		}
+	}
 	views := make([]invView, 0, len(invs))
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
@@ -2983,16 +3220,11 @@ func (a *App) financePage(w http.ResponseWriter, r *http.Request) {
 			}
 			v.Pct = int(p)
 		}
-		if a.db != nil {
-			var first string
-			if err := a.db.QueryRow(`SELECT l.description FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id WHERE l.invoice_id=? AND i.office_id=? ORDER BY l.id LIMIT 1`, iv.ID, a.officeOf(r)).Scan(&first); err == nil {
-				switch {
-				case strings.HasPrefix(first, "[DP]"):
-					v.Kind = "DP"
-				case strings.HasPrefix(first, "[PELUNASAN]"):
-					v.Kind = "PELUNASAN"
-				}
-			}
+		switch first := firstLine[iv.ID]; {
+		case strings.HasPrefix(first, "[DP]"):
+			v.Kind = "DP"
+		case strings.HasPrefix(first, "[PELUNASAN]"):
+			v.Kind = "PELUNASAN"
 		}
 		views = append(views, v)
 	}
@@ -3026,6 +3258,7 @@ func (a *App) financePage(w http.ResponseWriter, r *http.Request) {
 	views = ordered
 	a.render(w, r, "finance", "Keuangan", map[string]any{
 		"Invoices": views, "Outstanding": out, "Revenue": rev, "Month": month, "Clients": cl, "ReqID": reqID, "Suggest": suggestVal, "ClientFilter": clientFilter,
+		"PayKey": newIdemKey(),
 	})
 }
 
@@ -3096,11 +3329,17 @@ func (a *App) paymentCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nominal tidak valid", http.StatusBadRequest)
 		return
 	}
-	if err := a.fin.RecordPayment(a.officeOf(r), invID, amount, r.FormValue("method"), r.FormValue("reference"), a.uid(r)); err != nil {
+	if _, err := a.fin.RecordPaymentKey(a.officeOf(r), invID, amount, r.FormValue("method"),
+		r.FormValue("reference"), a.uid(r), strings.TrimSpace(r.FormValue("idem"))); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "payment.create", Entity: "invoice", EntityID: strconv.FormatInt(invID, 10), OfficeID: officePtr(a.officeOf(r))})
+	if err := a.audit.RecordStrict(audit.Entry{ActorID: a.uid(r), Action: "payment.create",
+		Entity: "invoice", EntityID: strconv.FormatInt(invID, 10), OfficeID: officePtr(a.officeOf(r))}); err != nil {
+		a.log.Error("critical audit failed", "action", "payment.create", "invoice", invID, "err", err)
+		http.Error(w, "pembayaran tersimpan tetapi audit gagal — hubungi administrator sebelum mengulang", http.StatusInternalServerError)
+		return
+	}
 	http.Redirect(w, r, "/finance?flash=Pembayaran+dicatat", http.StatusSeeOther)
 }
 
@@ -3213,6 +3452,38 @@ func (a *App) reports(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, "reports", "Laporan", a.reportDataset(a.officeOf(r)))
 }
 
+// passwordChange rotates the credential and revokes every session. It is a
+// security-sensitive operation: the old cookie must not survive the change.
+func (a *App) passwordChange(w http.ResponseWriter, r *http.Request) {
+	uid := a.uid(r)
+	if uid == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	_ = r.ParseForm()
+	current, next, confirm := r.FormValue("current"), r.FormValue("new"), r.FormValue("confirm")
+	if next != confirm {
+		http.Error(w, "konfirmasi kata sandi baru tidak cocok", http.StatusBadRequest)
+		return
+	}
+	if err := a.users.ChangePassword(*uid, current, next); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := a.sessions.RevokeAll(*uid); err != nil {
+		a.log.Error("password change revoke sessions", "err", err)
+		http.Error(w, "kata sandi berubah tetapi sesi gagal dicabut — hubungi administrator", http.StatusInternalServerError)
+		return
+	}
+	if err := a.audit.RecordStrict(audit.Entry{ActorID: uid, Action: "user.password.change",
+		Entity: "user", EntityID: strconv.FormatInt(*uid, 10), OfficeID: officePtr(a.officeOf(r))}); err != nil {
+		a.log.Error("critical audit failed", "action", "user.password.change", "err", err)
+	}
+	http.SetCookie(w, &http.Cookie{Name: a.cfg.SessionName, Path: "/", MaxAge: -1,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: a.cfg.TLSCookie})
+	http.Redirect(w, r, "/login?flash=Kata+sandi+berubah.+Semua+sesi+telah+diakhiri", http.StatusSeeOther)
+}
+
 func (a *App) settings(w http.ResponseWriter, r *http.Request) {
 	if !rbac.Has(mw.RoleOf(r), rbac.PermViewClient) {
 		a.forbidden(w, r)
@@ -3223,8 +3494,21 @@ func (a *App) settings(w http.ResponseWriter, r *http.Request) {
 	if id := a.uid(r); id != nil && a.db != nil {
 		pushCount, _ = notify.CountByUser(a.db, *id)
 	}
+	// Show only roles this actor may actually assign; the server rejects the
+	// rest, but the form should not invite a forbidden action.
+	allowed := creatableRoles(mw.RoleOf(r))
+	var createRoles []string
+	for _, role := range []string{
+		rbac.RoleStaff, rbac.RoleFinance, rbac.RoleDocOperator, rbac.RoleClient,
+		rbac.RoleAuditor, rbac.RoleOfficeAdmin, rbac.RoleNotary,
+		rbac.RoleSubstitute, rbac.RoleSuperAdmin,
+	} {
+		if allowed[role] {
+			createRoles = append(createRoles, role)
+		}
+	}
 	a.render(w, r, "settings", "Pengaturan", map[string]any{
-		"Users": list, "Roles": rbac.Roles(),
+		"Users": list, "Roles": rbac.Roles(), "CreateRoles": createRoles,
 		"VapidPublic": vapidPublicKey(), "PushCount": pushCount,
 		"CanPushTest": rbac.Has(mw.RoleOf(r), rbac.PermManageUsers),
 	})

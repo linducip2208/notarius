@@ -1,10 +1,10 @@
 /* SaktiNotaris service worker — jujur & hemat.
  * Strategi: aset statis (/assets/*) cache-first agar cepat + hemat kuota;
- * navigasi (HTML) network-first agar data selalu segar, fallback ke /offline
- * bila tidak ada koneksi DAN tidak ada cache. TIDAK meng-cache halaman
- * privat (/app, /clients, ...) demi keamanan data kantor.
+ * navigasi (HTML) SELALU network-first dan TIDAK disimpan ke cache, karena
+ * halaman privat (/app, /clients, ...) mengandung data kantor + token CSRF.
+ * Saat offline, satu-satunya fallback adalah /offline yang sudah di-precache.
  */
-const CACHE = 'saktinotaris-v1';
+const CACHE = 'saktinotaris-v2';
 const PRECACHE = [
   '/offline',
   '/assets/vendor/tabler.min.css',
@@ -13,6 +13,7 @@ const PRECACHE = [
   '/assets/brand/icon-192.png',
   '/assets/brand/icon-512.png',
   '/assets/brand/apple-touch-icon.png',
+  '/assets/notarius/data-actions.js',
 ];
 
 self.addEventListener('install', (e) => {
@@ -31,16 +32,11 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigasi: jaringan dulu, cache bila offline, /offline bila tak ada keduanya.
+  // Navigasi: jaringan dulu. Sengaja TIDAK c.put(req, ...) — jangan pernah
+  // menyimpan HTML privat (data klien/akta/token CSRF) di Cache Storage browser.
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match('/offline'))),
+      fetch(req).catch(() => caches.match('/offline')),
     );
     return;
   }

@@ -1,6 +1,6 @@
 module notaryos
 
-go 1.26.2
+go 1.26.11
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect

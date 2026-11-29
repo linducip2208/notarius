@@ -14,6 +14,7 @@ import (
 	"notaryos/internal/clients"
 	"notaryos/internal/cms"
 	"notaryos/internal/corp"
+	"notaryos/internal/database"
 	"notaryos/internal/deeds"
 	"notaryos/internal/finance"
 	"notaryos/internal/gov"
@@ -43,6 +44,15 @@ func TestMain(m *testing.M) {
 		fmt.Println("SKIP: cannot ping test db (BUKAN bukti hijau, lihat docs/TEST_STRATEGY.md):", err)
 		os.Exit(0)
 	}
+	// Apply the real migrations to the isolated test database. This makes
+	// the integration suite self-provisioning and proves the migrations parse
+	// on MySQL, instead of silently testing an outdated schema.
+	if n, err := database.Migrate(db, os.DirFS("../migrations"), "."); err != nil {
+		fmt.Println("FAIL: migrations on test db:", err)
+		os.Exit(1)
+	} else {
+		fmt.Println("test db migrations applied:", n)
+	}
 	os.Exit(m.Run())
 }
 
@@ -54,7 +64,8 @@ func clean(t *testing.T) {
 	tables := []string{"payments", "invoice_lines", "invoices", "deed_versions", "signatures",
 		"deed_drafts", "gov_submissions", "request_events", "appointments", "service_requests",
 		"beneficial_owners", "shareholders", "company_officers", "companies", "identities", "client_representatives",
-		"user_client_links", "ai_results", "files", "legalizations", "wills", "notifications",
+		"matter_parties", "client_specimens", "client_notes", "doc_relations",
+		"user_client_links", "sessions", "ai_results", "files", "legalizations", "wills", "notifications",
 		"login_attempts", "audit_logs", "users", "clients", "offices"}
 	for _, tb := range tables {
 		if _, err := db.Exec("DELETE FROM " + tb); err != nil {

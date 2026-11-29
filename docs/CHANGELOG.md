@@ -1,4 +1,46 @@
 # CHANGELOG
+## [0.6.1-stage2] — 2026-11-29 — Session hashing, concurrency proof, CSP nonce
+- Session bearer token tidak lagi disimpan plaintext; migrasi 038 + rotasi legacy.
+- Logout semua perangkat (`POST /logout/all`); rotasi token saat role berubah.
+- Audit chain diserialisasi dengan `audit_chain_lock` (migrasi 039); `RecordStrict`
+  untuk approval/sign/repertorium.
+- 100 approval concurrent, payment, DMS version, assignment, invoice number tests.
+- HTTP tenant-isolation test (office A vs B), worker reminder named lock.
+- CSP `script-src` memakai nonce per response; seluruh 47 `onclick` diganti
+  `data-confirm`/`data-action`; `script-src-attr 'none'`.
+- Ganti password + revoke semua sesi; logout-all; MFA seed AES-GCM; race detector PASS di WSL.
+- Browser smoke Playwright/Chrome (auth, klien, request, upload, DMS 403,
+  invoice/payment/kuitansi, CMS publish/sanitize, mobile) + screenshot.
+- go.mod ke Go 1.26.11; `govulncheck` clean; gosec 0 HIGH; staticcheck clean.
+- Restore drill DB + berkas lokal PASS; encrypted GPG backup/restore drill PASS.
+- CI diperluas: gofmt, build, vet, unit, race, integration MySQL, govulncheck.
+- Dokumentasi Stage 2 lengkap di `docs/STAGE2_*`, `docs/*_AUDIT.md`, dll.
+
+## [0.6.0-audit] — 2026-11-29 — Hardening tenant + DMS + penugasan petugas
+- Keamanan: eskalasi peran `POST /users` ditutup (office_admin tidak dapat
+  membuat super_admin/notary); `userLink` hanya untuk akun client kantor yang
+  sama dan kini mengganti link (atomik); `/roles` scope kantor.
+- DMS: permission baru `doc.manage` (Migrasi 036–037). Metadata/kerahasiaan,
+  versi, workflow, relasi, field, restore, checklist, dan OCR tidak lagi bisa
+  diubah auditor/finance. Bulk approve wajib `deed.approve` + rantai lengkap.
+- Tenant integrity: permohonan, invoice, draf akta, dan janji memverifikasi
+  `office_id` klien/permohonan di store, bukan hanya FK.
+- Sesi: role dan status aktif dibaca ulang tiap request; user nonaktif langsung
+  kehilangan sesi.
+- Login: pesan generik, bcrypt dummy anti-enumerasi, lockout per akun 20/15
+  menit selain 5/15 per email+IP.
+- Upload CMS: SVG divalidasi seluruh dokumen (bukan 512 byte) + CSP sandbox.
+- Rate limiter: XFF diambil dari hop tak-terpercaya paling kanan + sweep memori.
+- Audit: `/audit`, dashboard, export dibatasi `office_id`.
+- Fitur: penugasan petugas permohonan + filter "Tugas Saya" + ringkasan beban
+  kerja; merge klien memindahkan legalisasi, wasiat, perwakilan, spesimen,
+  pihak matter, dan tautan portal.
+- Test: 35 tes integrasi MySQL PASS pada DB kosong (migrasi 001?037), tes
+  otorisasi HTTP baru. `go test -race` belum dapat dijalankan (GCC tidak ada).
+- Dokumentasi: `docs/AUDIT_REPORT.md`, `ARCHITECTURE.md`, `DATABASE.md`,
+  `SECURITY_AUDIT.md`, `FEATURE_MATRIX.md`, `API_DOCUMENTATION.md`,
+  `TEST_REPORT.md`, `DEPLOYMENT.md`, `DEEPSEEK_BENCHMARK.md`.
+
 ## [0.5.18] — 2026-11-24 — Foto profil pengguna
 - Migrasi 035: `users.avatar_ref` (nullable, tanpa FK keras; runner toleran 1060).
 - Fitur: `POST /settings/avatar` (guard PermViewClient; JPG/PNG/GIF/WebP ≤10MB; auto-crop persegi tengah + re-encode strip metadata via `cms`; simpan via files store ownerType=user; audit `user.avatar`) + `GET /avatar` (milik sendiri, office-scoped, privat).

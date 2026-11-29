@@ -123,7 +123,7 @@ func (a *App) cmsPageEdit(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.render(w, r, "cms_page_form", "Edit Halaman", map[string]any{"P": p, "Secs": secs, "Preview": a.previewToken("page", id)})
+	a.render(w, r, "cms_page_form", "Ubah Halaman", map[string]any{"P": p, "Secs": secs, "Preview": a.previewToken("page", id)})
 }
 
 func (a *App) loadPage(officeID, id int64) (cms.Page, []cms.Section, error) {
@@ -346,7 +346,7 @@ func (a *App) cmsArticleEdit(w http.ResponseWriter, r *http.Request) {
 			cl = append(cl, map[string]any{"ID": cid, "Name": n})
 		}
 	}
-	a.render(w, r, "cms_article_form", "Edit Artikel", map[string]any{"A": art, "Cats": cl, "Preview": a.previewToken("article", id)})
+	a.render(w, r, "cms_article_form", "Ubah Artikel", map[string]any{"A": art, "Cats": cl, "Preview": a.previewToken("article", id)})
 }
 
 func articleFromForm(r *http.Request, id int64) *cms.Article {

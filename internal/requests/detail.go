@@ -24,11 +24,12 @@ func (s *Store) Get(officeID, id int64) (Detail, error) {
 	var d Detail
 	var notes sql.NullString
 	err := s.db.QueryRow(`SELECT r.id, r.office_id, r.client_id, c.full_name, r.service_id, sv.name,
-		r.status, r.title, r.notes, r.assignee_id, r.created_at
+		r.status, r.title, r.notes, r.assignee_id, COALESCE(au.name,''), r.created_at
 		FROM service_requests r JOIN clients c ON c.id=r.client_id JOIN services sv ON sv.id=r.service_id
+		LEFT JOIN users au ON au.id=r.assignee_id
 		WHERE r.id=? AND r.office_id=?`, id, officeID).
 		Scan(&d.ID, &d.OfficeID, &d.ClientID, &d.ClientName, &d.ServiceID, &d.Service,
-			&d.Status, &d.Title, &notes, &d.AssigneeID, &d.CreatedAt)
+			&d.Status, &d.Title, &notes, &d.AssigneeID, &d.AssigneeName, &d.CreatedAt)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -98,6 +99,17 @@ func (s *Store) Schedule(officeID, clientID int64, requestID *int64, at time.Tim
 	}
 	if at.Before(time.Now().Add(-time.Hour)) {
 		return 0, errors.New("jadwal tidak boleh di masa lalu")
+	}
+	var clientOffice int64
+	if err := s.db.QueryRow(`SELECT office_id FROM clients WHERE id=?`, clientID).Scan(&clientOffice); err != nil || clientOffice != officeID {
+		return 0, errors.New("klien tidak ditemukan di kantor ini")
+	}
+	if requestID != nil {
+		var reqOffice, reqClient int64
+		if err := s.db.QueryRow(`SELECT office_id, client_id FROM service_requests WHERE id=?`, *requestID).Scan(&reqOffice, &reqClient); err != nil ||
+			reqOffice != officeID || reqClient != clientID {
+			return 0, errors.New("permohonan tidak sesuai dengan klien/kantor janji")
+		}
 	}
 	// Simpan waktu dinding lokal (WIB) apa adanya: dashboard & pengingat
 	// membandingkan DATE()/CURDATE() dalam zona yang sama. Jangan .UTC().

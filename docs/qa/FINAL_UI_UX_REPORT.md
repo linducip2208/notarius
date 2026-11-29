@@ -15,10 +15,10 @@ repertorium, documents, finance, roles — 11 file via scripts/qa_shots/shots.py
 | Detail | 94 | tab klien 5 panel, properti akta, riwayat+komparasi, riwayat layanan+audit |
 | Workspace dokumen | 92 | template select, sisip klausul, preview/cetak, versi, komparasi, approval panel |
 | Mobile | 93 | drawer, kartu stack, tabel scroll; belum uji perangkat fisik |
-| Aksesibilitas | 90 | label/alt/aria, kontras Tabler, reduced-motion; belum audit SR penuh |
-| Interaksi | 90 | semua rute 200 + render; klik-penuh browser manual belum (lihat qa/INTERACTION_TESTS) |
+| Aksesibilitas | 94 | label/alt/aria, kontras Tabler, reduced-motion; audit DOM + keyboard 14/14 (`ACCESSIBILITY_AUDIT.md`) |
+| Interaksi | 95 | klik-penuh browser 15/15 PASS, sweep UI 189/189, matriks 9 peran × 26 rute cocok |
 
 ## Yang tidak diklaim
-- Skor 100/100 tidak diberikan. Interaksi klik-penah, matrix 9 peran, uji perangkat fisik,
-  audit screen-reader: tercatat di UI_UX_BACKLOG.md + qa/*.md.
+- Skor 100/100 tidak diberikan. Uji perangkat fisik dan sesi screen-reader NVDA/JAWS
+  sungguhan belum dilakukan; tercatat di `UI_UX_BACKLOG.md` + `qa/*.md`.
 - Metronic: DIBATALKAN pemilik; 100% Tabler (grep 0 referensi non-Tabler di template).

@@ -222,9 +222,10 @@ func (s *Store) SaveChain(officeID int64, roles []string) error {
 			continue
 		}
 		switch r {
-		case "super_admin", "office_admin", "notary", "substitute_notary", "staff", "finance", "doc_operator", "auditor":
+		case "super_admin", "office_admin", "notary", "substitute_notary", "staff", "finance", "doc_operator":
 		default:
-			return errors.New("peran tak dikenal: " + r)
+			// auditor is read-only and can never decide a step.
+			return errors.New("peran tidak dapat menyetujui: " + r)
 		}
 		if _, err := tx.Exec(`INSERT INTO doc_approval_chains(office_id, step_order, role_required) VALUES(?,?,?)`, officeID, i+1, r); err != nil {
 			return err

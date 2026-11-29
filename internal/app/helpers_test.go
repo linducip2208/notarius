@@ -1,6 +1,7 @@
 package app
 
 import (
+	"mime"
 	"strings"
 	"testing"
 )
@@ -158,6 +159,72 @@ func TestCorpEntityOf(t *testing.T) {
 		if got := corpEntityOf(c.code); got != c.want {
 			t.Errorf("corpEntityOf(%q) = %q, want %q", c.code, got, c.want)
 		}
+	}
+}
+
+func TestCreatableRolesPreventsPrivilegeEscalation(t *testing.T) {
+	if creatableRoles("office_admin")["super_admin"] || creatableRoles("office_admin")["office_admin"] {
+		t.Fatal("office_admin must not mint super_admin/office_admin")
+	}
+	if creatableRoles("office_admin")["notary"] || creatableRoles("office_admin")["substitute_notary"] {
+		t.Fatal("office_admin must not mint notary accounts")
+	}
+	for _, r := range []string{"staff", "finance", "doc_operator", "client", "auditor"} {
+		if !creatableRoles("office_admin")[r] {
+			t.Fatalf("office_admin should be able to create %s", r)
+		}
+	}
+	if !creatableRoles("super_admin")["super_admin"] || !creatableRoles("super_admin")["notary"] {
+		t.Fatal("super_admin must be able to create any role")
+	}
+	if len(creatableRoles("staff")) != 0 || len(creatableRoles("notary")) != 0 {
+		t.Fatal("non-admin roles must not create users")
+	}
+}
+
+func TestRoleSatisfiesApprovalChain(t *testing.T) {
+	if !roleSatisfies("notary", "notary") {
+		t.Fatal("role name requirement must match the same role")
+	}
+	if !roleSatisfies("super_admin", "notary") {
+		t.Fatal("super_admin must satisfy any chain step")
+	}
+	if !roleSatisfies("notary", "deed.approve") {
+		t.Fatal("legacy permission requirement must still work")
+	}
+	if roleSatisfies("staff", "notary") || roleSatisfies("finance", "deed.approve") {
+		t.Fatal("wrong role must not satisfy the chain")
+	}
+	if roleSatisfies("", "notary") || roleSatisfies("notary", "") {
+		t.Fatal("empty role/permission must fail closed")
+	}
+}
+
+func TestLocalRedirectRejectsExternal(t *testing.T) {
+	for _, bad := range []string{"https://evil.example/x", "//evil.example/x", "javascript:alert(1)", ""} {
+		if got := localRedirect(bad, "/documents"); got != "/documents" {
+			t.Fatalf("localRedirect(%q) = %q, want fallback", bad, got)
+		}
+	}
+	if got := localRedirect("/documents/7?flash=ok#x", "/documents"); got != "/documents/7?flash=ok" {
+		t.Fatalf("same-origin path lost: %q", got)
+	}
+}
+
+func TestAttachmentDispositionQuotesUserFilename(t *testing.T) {
+	got := attachmentDisposition("laporan\"; filename=evil\r\nX-Injected: 1.pdf")
+	if strings.ContainsAny(got, "\r\n") {
+		t.Fatalf("header injection not removed: %q", got)
+	}
+	kind, params, err := mime.ParseMediaType(got)
+	if err != nil || kind != "attachment" {
+		t.Fatalf("wrong disposition: %q (%v)", got, err)
+	}
+	if len(params) != 1 || params["filename"] == "" {
+		t.Fatalf("user filename must be one quoted parameter, got %#v", params)
+	}
+	if got := attachmentDisposition(""); !strings.Contains(got, "unduhan") {
+		t.Fatalf("empty name should fall back: %q", got)
 	}
 }
 

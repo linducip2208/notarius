@@ -3,5 +3,7 @@
 .tmp/
 *.exe
 /bin/notaryos
+/bin/notaryos-linux-*
 /notaryos
+node_modules/
 *~

@@ -28,7 +28,11 @@ func Code(secret string, t time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	counter := uint64(t.Unix() / 30)
+	unix := t.Unix()
+	if unix < 0 {
+		return "", errors.New("waktu TOTP tidak valid")
+	}
+	counter := uint64(unix / 30)
 	var msg [8]byte
 	binary.BigEndian.PutUint64(msg[:], counter)
 	mac := hmac.New(sha1.New, key)

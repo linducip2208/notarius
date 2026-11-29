@@ -4,7 +4,9 @@ P0 (fungsional, sebelum klaim produksi):
 - Uji restore backup: TERBUKTI (`docs/qa/RESTORE_TEST.md` — dump+restore 0 selisih, RTO <60 dtk). Uji di VPS produksi tetap wajib (B-09).
 - Matriks izin otomatis 9 peran × rute kunci: TERBUKTI 208 sel (`matrix.py` → `docs/qa/PERMISSION_MATRIX.md`, termasuk 13 rute CMS). Menangkap 6 celah baca + 3 sel CMS — DIPERBAIKI.
 - Uji beban: baca 50/50 + tulis konkuren TERBUKTI (`TestApproveConcurrent`); CMS realistis TERBUKTI (`TestCMSPerf`: 100 hal + 500 art + 1000 media, baca <500ms). Belum: OCR queue + FTS data besar.
-- Klik-penuh browser: INTERACTION_TESTS 1-12 TERBUKTI 14/14 (`interactions.py`) + a11y landmark.
+- Klik-penuh browser: INTERACTION_TESTS 1-12 TERBUKTI 15/15 (`interactions.py`) + a11y landmark.
+- Audit aksesibilitas DOM + keyboard: 14/14 halaman (`a11y.py` → `qa/ACCESSIBILITY_AUDIT.md`);
+  sweep UI 189/189 (`qa/UI_AUDIT_RAW.md`). Perangkat fisik & NVDA/JAWS masih tidak diklaim.
 - Website CMS E2E 25/25 TERBUKTI (`scripts/qa_shots/cms.py`): branding, SEO/domain+validasi, halaman+section+terbit+render publik+sanitasi, beranda ganti landing, artikel, FAQ, nav, media+re-encode+tolak, sitemap CMS, riwayat, setup contoh DRAF.
 
 P1 (produk):

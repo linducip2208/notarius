@@ -38,7 +38,7 @@ func (a *App) clientEditForm(w http.ResponseWriter, r *http.Request) {
 			staff = append(staff, map[string]any{"ID": uid, "Name": n})
 		}
 	}
-	a.render(w, r, "client_edit", "Edit Klien", map[string]any{"C": c, "Staff": staff})
+	a.render(w, r, "client_edit", "Ubah Klien", map[string]any{"C": c, "Staff": staff})
 }
 
 func (a *App) clientUpdate(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +89,7 @@ func (a *App) clientUpdate(w http.ResponseWriter, r *http.Request) {
 		c.Status = old.Status
 	}
 	if err := a.clients.UpdateFull(office, c); err != nil {
-		a.render(w, r, "client_edit", "Edit Klien", map[string]any{"C": c, "Error": err.Error()})
+		a.render(w, r, "client_edit", "Ubah Klien", map[string]any{"C": c, "Error": err.Error()})
 		return
 	}
 	a.audit.Record(audit.Entry{ActorID: a.uid(r), Action: "client.update", Entity: "client", EntityID: strconv.FormatInt(id, 10)})

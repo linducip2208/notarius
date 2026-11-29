@@ -16,8 +16,11 @@
 
 ## Check nyata
 - Nol `cdn.jsdelivr|unpkg` di template (grep kosong). CSP tanpa host CDN.
-- Sidebar gating: tamu → redirect login; admin melihat semua grup (terverifikasi manual 1 peran;
-  matrix 9 peran BELUM diuji sistematis — utang QA).
-- Komparasi akta, sisip klausul, filter repertorium, ekspor CSV: render OK; alur klik penuh browser
-  BELUM diuji (tanpa otomasi) — wajib sebelum rilis.
-- Mobile 375–430px: BELUM uji perangkat; hanya aturan CSS + layout responsif.
+- Sidebar gating: tamu → redirect login; admin melihat semua grup. Matriks 9 peran × 26 rute
+  TERBUKTI (208 sel, `matrix.py` → `qa/PERMISSION_MATRIX.md`) — utang QA tertutup.
+- Komparasi akta, sisip klausul, filter repertorium, ekspor CSV: alur klik penuh browser
+  TERBUKTI 15/15 (`qa/INTERACTION_TESTS.md`, `interactions.py`) — utang QA tertutup.
+- Aksesibilitas: audit DOM + keyboard 14/14 (`qa/ACCESSIBILITY_AUDIT.md`); sweep UI 189/189
+  (`qa/UI_AUDIT_RAW.md`). Sesi NVDA/JAWS sungguhan masih tidak diklaim.
+- Mobile 320–1440px: overflow 0 pada 31 rute (Chromium headless); uji perangkat fisik
+  masih BELUM (hanya headless tersedia).

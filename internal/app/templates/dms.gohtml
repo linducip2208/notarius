@@ -1,7 +1,7 @@
 {{define "dms_dashboard"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item active">DMS Overview</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item active">Ringkasan DMS</li></ol></nav>
 <div class="row row-deck row-cards mb-3">
-<div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Total Dokumen</div><div class="h1">{{.Data.Stats.Total}}</div><a href="/dms/library">Buka library</a></div></div></div>
+<div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Total Dokumen</div><div class="h1">{{.Data.Stats.Total}}</div><a href="/dms/library">Buka perpustakaan</a></div></div></div>
 <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Menunggu Verifikasi</div><div class="h1">{{.Data.Stats.PendingVerify}}</div><a href="/dms/library?vst=PENDING">Antrean verifikasi</a></div></div></div>
 <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Menunggu Approval</div><div class="h1">{{.Data.Stats.PendingApproval}}</div><a href="/dms/library?wf=APPROVAL">Antrean approval</a></div></div></div>
 <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Berkas Hilang (checklist)</div><div class="h1">{{.Data.Stats.Missing}}</div><a href="/dms/retention">Lihat retensi</a></div></div></div>
@@ -31,47 +31,47 @@
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">Duplikat Terdeteksi (SHA-256 sama)</h3><div class="ms-auto"><a href="/dms/duplicates">Semua →</a></div></div>
 <div class="list-group list-group-flush">{{range .Data.Dups}}<div class="list-group-item"><code>{{.SHA}}</code><div class="small text-secondary">ID: {{.IDs}} ({{.N}} berkas — tinjau manual, jangan hapus otomatis)</div></div>{{else}}<div class="list-group-item text-secondary">Tidak ada duplikat.</div>{{end}}</div></div>
 <div class="card"><div class="card-header"><h3 class="card-title">OCR Terakhir</h3><div class="ms-auto"><a href="/dms/ocr">Antrean →</a></div></div>
-<div class="list-group list-group-flush">{{range .Data.Jobs}}<div class="list-group-item">File #{{.FileID}} <span class="badge bg-azure-lt">{{.Status}}</span>{{if .LastErr}} <span class="text-danger small">{{.LastErr}}</span>{{end}}</div>{{else}}<div class="list-group-item text-secondary">Antrean kosong.</div>{{end}}</div></div>
+<div class="list-group list-group-flush">{{range .Data.Jobs}}<div class="list-group-item">Berkas #{{.FileID}} <span class="badge bg-azure-lt">{{.Status}}</span>{{if .LastErr}} <span class="text-danger small">{{.LastErr}}</span>{{end}}</div>{{else}}<div class="list-group-item text-secondary">Antrean kosong.</div>{{end}}</div></div>
 </div>
 </div>
 {{template "page_close" .}}{{end}}
 
 {{define "dms_library"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Document Library</li></ol></nav>
-<div class="card"><div class="card-header"><h3 class="card-title">Document Library ({{.Data.Total}})</h3><div class="ms-auto d-flex gap-2"><a class="btn btn-outline-primary" href="/dms/search/adv">Pencarian Lanjutan</a><a class="btn btn-outline-primary" href="/dms/duplicates">Duplikat</a><a class="btn btn-outline-primary" href="/dms/fields">Field Kustom</a><a class="btn btn-outline-primary" href="/dms/chain">Rantai Persetujuan</a><a class="btn btn-outline-primary" href="/dms/library/export">Ekspor CSV</a></div></div>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Perpustakaan Dokumen</li></ol></nav>
+<div class="card"><div class="card-header"><h2 class="card-title">Perpustakaan Dokumen ({{.Data.Total}})</h2><div class="ms-auto d-flex gap-2"><a class="btn btn-outline-primary" href="/dms/search/adv">Pencarian Lanjutan</a><a class="btn btn-outline-primary" href="/dms/duplicates">Duplikat</a><a class="btn btn-outline-primary" href="/dms/fields">Field Kustom</a><a class="btn btn-outline-primary" href="/dms/chain">Rantai Persetujuan</a><a class="btn btn-outline-primary" href="/dms/library/export">Ekspor CSV</a></div></div>
 <form method="get" action="/dms/library" id="filterform"><div class="card-body border-bottom d-flex gap-2 flex-wrap">
 <input class="form-control" style="max-width:240px" type="search" name="q" placeholder="Cari nama / nomor…" value="{{.Data.Q}}"/>
-<select class="form-select" style="max-width:170px" name="cat"><option value="0">Semua Kategori</option>{{range .Data.Cats}}<option value="{{.ID}}" {{if eq $.Data.Cat .ID}}selected{{end}}>{{.Name}}</option>{{end}}</select>
-<select class="form-select" style="max-width:170px" name="wf"><option value="">Semua Workflow</option><option {{if eq .Data.WF "RECEIVED"}}selected{{end}}>RECEIVED</option><option {{if eq .Data.WF "CLASSIFICATION"}}selected{{end}}>CLASSIFICATION</option><option {{if eq .Data.WF "ADMIN_REVIEW"}}selected{{end}}>ADMIN_REVIEW</option><option {{if eq .Data.WF "VERIFICATION"}}selected{{end}}>VERIFICATION</option><option {{if eq .Data.WF "APPROVAL"}}selected{{end}}>APPROVAL</option><option {{if eq .Data.WF "APPROVED"}}selected{{end}}>APPROVED</option><option {{if eq .Data.WF "FINALIZED"}}selected{{end}}>FINALIZED</option><option {{if eq .Data.WF "ARCHIVED"}}selected{{end}}>ARCHIVED</option></select>
-<select class="form-select" style="max-width:150px" name="vst"><option value="">Verifikasi: semua</option><option {{if eq .Data.VST "UNVERIFIED"}}selected{{end}}>UNVERIFIED</option><option {{if eq .Data.VST "PENDING"}}selected{{end}}>PENDING</option><option {{if eq .Data.VST "VERIFIED"}}selected{{end}}>VERIFIED</option><option {{if eq .Data.VST "REJECTED"}}selected{{end}}>REJECTED</option></select>
-<select class="form-select" style="max-width:150px" name="conf"><option value="">Semua akses</option><option {{if eq .Data.Conf "INTERNAL"}}selected{{end}}>INTERNAL</option><option {{if eq .Data.Conf "CONFIDENTIAL"}}selected{{end}}>CONFIDENTIAL</option><option {{if eq .Data.Conf "RESTRICTED"}}selected{{end}}>RESTRICTED</option></select>
-<select class="form-select" style="max-width:150px" name="mime"><option value="">Semua MIME</option><option value="application/pdf" {{if eq .Data.MIME "application/pdf"}}selected{{end}}>PDF</option><option value="image/" {{if eq .Data.MIME "image/"}}selected{{end}}>Gambar</option><option value="application/vnd.openxmlformats-officedocument" {{if eq .Data.MIME "application/vnd.openxmlformats-officedocument"}}selected{{end}}>Office</option><option value="text/" {{if eq .Data.MIME "text/"}}selected{{end}}>Teks</option></select>
-<input class="form-control" style="max-width:150px" type="date" name="from" value="{{.Data.From}}"/>
-<input class="form-control" style="max-width:150px" type="date" name="to" value="{{.Data.To}}"/>
-<select class="form-select" style="max-width:140px" name="sort"><option value="">Terbaru</option><option value="name" {{if eq .Data.Sort "name"}}selected{{end}}>Nama A–Z</option><option value="size_desc" {{if eq .Data.Sort "size_desc"}}selected{{end}}>Terbesar</option><option value="size_asc" {{if eq .Data.Sort "size_asc"}}selected{{end}}>Terkecil</option></select>
-<select class="form-select" style="max-width:90px" name="per_page"><option {{if eq .Data.PerPage 10}}selected{{end}}>10</option><option {{if eq .Data.PerPage 20}}selected{{end}}>20</option><option {{if eq .Data.PerPage 50}}selected{{end}}>50</option><option {{if eq .Data.PerPage 100}}selected{{end}}>100</option></select>
+<select class="form-select" style="max-width:170px" name="cat" aria-label="Kategori dokumen"><option value="0">Semua Kategori</option>{{range .Data.Cats}}<option value="{{.ID}}" {{if eq $.Data.Cat .ID}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+<select class="form-select" style="max-width:170px" name="wf" aria-label="Workflow dokumen"><option value="">Semua Workflow</option><option {{if eq .Data.WF "RECEIVED"}}selected{{end}}>RECEIVED</option><option {{if eq .Data.WF "CLASSIFICATION"}}selected{{end}}>CLASSIFICATION</option><option {{if eq .Data.WF "ADMIN_REVIEW"}}selected{{end}}>ADMIN_REVIEW</option><option {{if eq .Data.WF "VERIFICATION"}}selected{{end}}>VERIFICATION</option><option {{if eq .Data.WF "APPROVAL"}}selected{{end}}>APPROVAL</option><option {{if eq .Data.WF "APPROVED"}}selected{{end}}>APPROVED</option><option {{if eq .Data.WF "FINALIZED"}}selected{{end}}>FINALIZED</option><option {{if eq .Data.WF "ARCHIVED"}}selected{{end}}>ARCHIVED</option></select>
+<select class="form-select" style="max-width:150px" name="vst" aria-label="Status verifikasi"><option value="">Verifikasi: semua</option><option {{if eq .Data.VST "UNVERIFIED"}}selected{{end}}>UNVERIFIED</option><option {{if eq .Data.VST "PENDING"}}selected{{end}}>PENDING</option><option {{if eq .Data.VST "VERIFIED"}}selected{{end}}>VERIFIED</option><option {{if eq .Data.VST "REJECTED"}}selected{{end}}>REJECTED</option></select>
+<select class="form-select" style="max-width:150px" name="conf" aria-label="Akses kerahasiaan"><option value="">Semua akses</option><option {{if eq .Data.Conf "INTERNAL"}}selected{{end}}>INTERNAL</option><option {{if eq .Data.Conf "CONFIDENTIAL"}}selected{{end}}>CONFIDENTIAL</option><option {{if eq .Data.Conf "RESTRICTED"}}selected{{end}}>RESTRICTED</option></select>
+<select class="form-select" style="max-width:150px" name="mime" aria-label="Jenis MIME"><option value="">Semua MIME</option><option value="application/pdf" {{if eq .Data.MIME "application/pdf"}}selected{{end}}>PDF</option><option value="image/" {{if eq .Data.MIME "image/"}}selected{{end}}>Gambar</option><option value="application/vnd.openxmlformats-officedocument" {{if eq .Data.MIME "application/vnd.openxmlformats-officedocument"}}selected{{end}}>Office</option><option value="text/" {{if eq .Data.MIME "text/"}}selected{{end}}>Teks</option></select>
+<input class="form-control" style="max-width:150px" type="date" name="from" value="{{.Data.From}}" aria-label="Tanggal mulai"/>
+<input class="form-control" style="max-width:150px" type="date" name="to" value="{{.Data.To}}" aria-label="Tanggal akhir"/>
+<select class="form-select" style="max-width:140px" name="sort" aria-label="Urutan hasil"><option value="">Terbaru</option><option value="name" {{if eq .Data.Sort "name"}}selected{{end}}>Nama A–Z</option><option value="size_desc" {{if eq .Data.Sort "size_desc"}}selected{{end}}>Terbesar</option><option value="size_asc" {{if eq .Data.Sort "size_asc"}}selected{{end}}>Terkecil</option></select>
+<select class="form-select" style="max-width:90px" name="per_page" aria-label="Jumlah per halaman"><option {{if eq .Data.PerPage 10}}selected{{end}}>10</option><option {{if eq .Data.PerPage 20}}selected{{end}}>20</option><option {{if eq .Data.PerPage 50}}selected{{end}}>50</option><option {{if eq .Data.PerPage 100}}selected{{end}}>100</option></select>
 <label class="form-check mt-2"><input class="form-check-input" type="checkbox" name="fav" value="1" {{if .Data.Fav}}checked{{end}}/> Favorit saya</label>
 <button class="btn btn-primary" type="submit">Filter</button>
 </div></form>
 <form method="post" action="/dms/bulk" id="bulkform">{{template "csrf" .}}
 <div class="table-responsive"><table class="table card-table table-vcenter"><thead><tr><th><input type="checkbox" id="checkall" aria-label="Pilih semua"/></th><th>ID</th><th>Nama</th><th>MIME</th><th>Ukuran</th><th>OCR</th><th>Verifikasi</th><th>Workflow</th><th></th></tr></thead>
-<tbody>{{range .Data.Docs}}<tr><td><input type="checkbox" name="ids" value="{{.ID}}" form="bulkform" aria-label="Pilih {{.Name}}"/></td><td>{{.ID}}</td><td><a href="/documents/{{.ID}}">{{.Name}}</a></td><td>{{.MIME}}</td><td>{{.Size}}</td><td>{{.OCR}}</td><td><span class="badge bg-azure-lt">{{.Ver}}</span></td><td><span class="badge bg-blue-lt">{{.WF}}</span></td><td><div class="d-flex gap-1"><a class="btn btn-sm btn-outline-primary" href="/documents/{{.ID}}">Buka</a><form method="post" action="/documents/{{.ID}}/favorite">{{template "csrf" $}}<button class="btn btn-sm btn-ghost-secondary" type="submit">★</button></form></div></td></tr>
+<tbody>{{range .Data.Docs}}<tr><td><input type="checkbox" name="ids" value="{{.ID}}" form="bulkform" aria-label="Pilih {{.Name}}"/></td><td>{{.ID}}</td><td><a href="/documents/{{.ID}}">{{.Name}}</a></td><td>{{.MIME}}</td><td>{{.Size}}</td><td>{{.OCR}}</td><td><span class="badge bg-azure-lt">{{.Ver}}</span></td><td><span class="badge bg-blue-lt">{{.WF}}</span></td><td><div class="d-flex gap-1"><a class="btn btn-sm btn-outline-primary" href="/documents/{{.ID}}" title="Buka detail dokumen">Detail</a><form method="post" action="/documents/{{.ID}}/favorite">{{template "csrf" $}}<button class="btn btn-sm btn-ghost-secondary" type="submit">★</button></form></div></td></tr>
 {{else}}<tr><td colspan="9" class="text-center text-secondary py-4">Belum ada dokumen. Unggah dari halaman detail klien.</td></tr>{{end}}</tbody></table></div>
 <div class="card-footer d-flex gap-2 align-items-center flex-wrap"><span class="text-secondary">Halaman {{.Data.Page}} dari {{.Data.Pages}} · {{.Data.Total}} berkas</span>
 <ul class="pagination mb-0 ms-auto"><li class="page-item {{if eq .Data.Page 1}}disabled{{end}}"><a class="page-link" href="/dms/library?{{.Data.QS}}&page={{.Data.Prev}}">«</a></li><li class="page-item active"><a class="page-link" href="#">{{.Data.Page}}</a></li><li class="page-item {{if eq .Data.Page .Data.Pages}}disabled{{end}}"><a class="page-link" href="/dms/library?{{.Data.QS}}&page={{.Data.Next}}">»</a></li></ul>
-<span class="text-secondary">Aksi massal:</span><select class="form-select" style="max-width:170px" name="action" form="bulkform"><option value="verify">Verifikasi</option><option value="approve">Setujui (APPROVED)</option></select><button class="btn btn-outline-primary" type="submit" form="bulkform" onclick="return confirm('Terapkan ke berkas terpilih?')">Terapkan</button></div>
+<span class="text-secondary">Aksi massal:</span><select class="form-select" style="max-width:170px" name="action" form="bulkform" aria-label="Aksi massal"><option value="verify">Verifikasi</option><option value="approve">Setujui (APPROVED)</option></select><button class="btn btn-outline-primary" type="submit" form="bulkform" data-confirm="Terapkan ke berkas terpilih?">Terapkan</button></div>
 </form>
 <script>(function(){var c=document.getElementById('checkall');if(!c)return;c.addEventListener('change',function(){document.querySelectorAll('#bulkform input[name="ids"]').forEach(function(x){x.checked=c.checked;});});})();</script></div>
 {{template "page_close" .}}{{end}}
 
 {{define "dms_detail"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item"><a href="/dms/library">Library</a></li><li class="breadcrumb-item active">#{{.Data.M.ID}}</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item"><a href="/dms/library">Perpustakaan Berkas</a></li><li class="breadcrumb-item active">Detail dokumen #{{.Data.M.ID}}</li></ol></nav>
 {{range .Data.Rels}}{{if eq .Relation "DIGABUNG_KE"}}<div class="alert alert-info">Berkas ini digabung ke kanonis <a href="/documents/{{.RelatedID}}">#{{.RelatedID}}</a>. Berkas tetap tersimpan & dapat diunduh.</div>{{end}}{{end}}
 <div class="card mb-3 border-primary"><div class="card-header"><h3 class="card-title">⚡ Verifikasi Cepat 2-Kolom</h3><span class="ms-auto badge bg-yellow-lt">wajib verifikasi manusia</span></div>
 <div class="card-body"><div class="row">
 <div class="col-md-6 text-center">
 {{if hasPrefix .Data.M.MIME "image/"}}<img src="/documents/{{.Data.M.ID}}/preview" class="img-fluid rounded border" alt="Pratinjau cepat dokumen" style="max-height:320px"/>{{else}}<p class="text-secondary">Pratinjau cepat untuk gambar — buka penuh untuk PDF/format lain.</p>{{end}}
-<div class="d-flex gap-2 justify-content-center mt-2 flex-wrap"><a class="btn btn-sm btn-outline-primary" href="/documents/{{.Data.M.ID}}/preview" target="_blank">Buka Penuh</a><a class="btn btn-sm btn-ghost-secondary" href="/documents/{{.Data.M.ID}}/previewwm" target="_blank" title="Overlay nama pengguna + ID (audit tercatat)">Watermark</a></div>
+<div class="d-flex gap-2 justify-content-center mt-2 flex-wrap"><a class="btn btn-sm btn-outline-primary" href="/documents/{{.Data.M.ID}}/preview" target="_blank">Buka Penuh</a><a class="btn btn-sm btn-ghost-secondary" href="/documents/{{.Data.M.ID}}/previewwm" target="_blank" title="Overlay nama pengguna + ID (audit tercatat)">Tanda Air</a></div>
 <p class="text-secondary small mt-1">Bandingkan pratinjau dengan fisik &amp; hasil OCR di bawah sebelum mencentang.</p>
 </div>
 <div class="col-md-6">
@@ -83,17 +83,17 @@
 <label class="form-check"><input class="form-check-input qv2" type="checkbox" value="1"/> 5. Saran prefill dicek</label>
 <div class="row g-2 mt-2"><div class="col-4"><select class="form-select" name="to" id="qv-to"><option value="VERIFIED">VERIFIED</option><option value="REJECTED">REJECTED</option></select></div>
 <div class="col-8"><input class="form-control" name="note" id="qv-note" placeholder="Catatan (wajib bila tolak)"/></div></div>
-<div class="d-flex gap-2 mt-2"><button class="btn btn-success" id="qv-approve" type="submit" onclick="document.getElementById('qv-to').value='VERIFIED';return confirm('Tandai hasil verifikasi manusia?')">Sahkan</button><button class="btn btn-outline-danger" id="qv-reject" type="submit" onclick="document.getElementById('qv-to').value='REJECTED';if(!document.getElementById('qv-note').value.trim()){alert('Catatan wajib diisi bila menolak.');document.getElementById('qv-note').focus();return false;}return confirm('Tolak dokumen ini?')">Tolak</button></div>
+<div class="d-flex gap-2 mt-2"><button class="btn btn-success" id="qv-approve" type="submit" data-action="qv-approve" data-confirm="Tandai hasil verifikasi manusia?">Sahkan</button><button class="btn btn-outline-danger" id="qv-reject" type="submit" data-action="qv-reject" data-confirm="Tolak dokumen ini?">Tolak</button></div>
 <div class="form-hint small text-secondary mt-1">Centang 5 kotak untuk mengaktifkan <strong>Sahkan</strong>. Shortcut: <kbd>V</kbd> = VERIFIED, <kbd>R</kbd> = REJECTED (tanpa submit otomatis).</div>
 </form>
 </div>
 </div></div></div>
 <script>(function(){var boxes=[].slice.call(document.querySelectorAll('.qv2'));var approve=document.getElementById('qv-approve');var sel=document.getElementById('qv-to');var note=document.getElementById('qv-note');var form=document.getElementById('qv-form');function sync(){var ok=boxes.length>0&&boxes.every(function(b){return b.checked;});if(approve){approve.disabled=!ok;approve.title=ok?'Siap disahkan':'Centang 5 checklist dulu';}}boxes.forEach(function(b){b.addEventListener('change',sync);});sync();if(form){form.addEventListener('submit',function(e){if(sel&&sel.value==='REJECTED'&&note&&!note.value.trim()){e.preventDefault();alert('Catatan wajib diisi bila menolak.');note.focus();}});}document.addEventListener('keydown',function(e){if(!sel)return;var t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'))return;if(e.key==='v'||e.key==='V'){sel.value='VERIFIED';}if(e.key==='r'||e.key==='R'){sel.value='REJECTED';}});})();</script>
 <div class="row"><div class="col-lg-7">
-<div class="card mb-3"><div class="card-header"><h3 class="card-title">{{if .Data.M.Disp}}{{.Data.M.Disp}}{{else}}{{.Data.M.Name}}{{end}}</h3><div class="ms-auto d-flex gap-1"><a class="btn btn-sm btn-outline-primary" href="/documents/{{.Data.M.ID}}/preview" target="_blank">Pratinjau</a><a class="btn btn-sm btn-primary" href="/files/{{.Data.M.ID}}">Unduh</a></div></div>
+<div class="card mb-3"><div class="card-header"><h3 class="card-title">{{if .Data.M.Disp}}{{.Data.M.Disp}}{{else}}{{.Data.M.Name}}{{end}}</h3><div class="ms-auto d-flex gap-1"><a class="btn btn-sm btn-outline-primary" href="/documents/{{.Data.M.ID}}/preview" target="_blank">Pratinjau</a><a class="btn btn-sm btn-primary" href="/files/{{.Data.M.ID}}" title="Unduh berkas asli">Unduh berkas</a></div></div>
 <div class="card-body">
 <p class="text-secondary">{{.Data.M.MIME}} · {{.Data.M.Size}} bytes · OCR: {{.Data.M.OCR}} · Verifikasi: <span class="badge bg-azure-lt">{{.Data.M.Ver}}</span> · Workflow: <span class="badge bg-blue-lt">{{.Data.M.WF}}</span> · Akses: <span class="badge {{if eq .Data.M.Conf "RESTRICTED"}}bg-red-lt{{else}}bg-green-lt{{end}}">{{.Data.M.Conf}}</span>{{if not .Data.CanSee}} <span class="badge bg-red-lt">BACA SAJA — level Anda tidak cukup</span>{{end}}</p>
-<form method="post" action="/documents/{{.Data.M.ID}}/meta"><div class="row">{{template "csrf" .}}
+{{if .Data.CanManage}}<form method="post" action="/documents/{{.Data.M.ID}}/meta"><div class="row">{{template "csrf" .}}
 <div class="col-md-6 mb-2"><label class="form-label">Nama tampil</label><input class="form-control" name="display_name" value="{{.Data.M.Disp}}"/></div>
 <div class="col-md-6 mb-2"><label class="form-label">Nomor dokumen</label><input class="form-control" name="doc_number" value="{{.Data.M.Num}}"/></div>
 <div class="col-md-4 mb-2"><label class="form-label">Kategori</label><select class="form-select" name="category_id"><option value="">—</option>{{range .Data.Cats}}<option value="{{.ID}}" {{if eq $.Data.M.CatID .ID}}selected{{end}}>{{.Name}}</option>{{end}}</select></div>
@@ -103,8 +103,8 @@
 <div class="col-md-6 mb-2 d-flex align-items-end"><button class="btn btn-primary w-100" type="submit">Simpan Metadata</button></div>
 </div></form>
 {{if .Data.ShowSug}}<div class="alert alert-info py-2 small mb-2">Kategori saran: <strong>{{.Data.SugCatName}}</strong>
-<form method="post" action="/documents/{{.Data.M.ID}}/meta" class="d-inline ms-2">{{template "csrf" .}}<input type="hidden" name="display_name" value="{{.Data.M.Disp}}"/><input type="hidden" name="doc_number" value="{{.Data.M.Num}}"/><input type="hidden" name="category_id" value="{{.Data.SugCatID}}"/><input type="hidden" name="doc_date" value="{{.Data.M.DocDate}}"/><input type="hidden" name="expiry_date" value="{{.Data.M.Exp}}"/><input type="hidden" name="confidentiality" value="{{.Data.M.Conf}}"/><button class="btn btn-sm btn-primary" type="submit" onclick="return confirm('Terapkan kategori saran?')">Terapkan</button></form></div>{{else if .Data.ShowSugDash}}<p class="text-secondary small mb-2">Kategori saran: —</p>{{end}}
-{{if .Data.Fields}}<div class="card-body border-top"><h4>Field Kustom</h4>
+<form method="post" action="/documents/{{.Data.M.ID}}/meta" class="d-inline ms-2">{{template "csrf" .}}<input type="hidden" name="display_name" value="{{.Data.M.Disp}}"/><input type="hidden" name="doc_number" value="{{.Data.M.Num}}"/><input type="hidden" name="category_id" value="{{.Data.SugCatID}}"/><input type="hidden" name="doc_date" value="{{.Data.M.DocDate}}"/><input type="hidden" name="expiry_date" value="{{.Data.M.Exp}}"/><input type="hidden" name="confidentiality" value="{{.Data.M.Conf}}"/><button class="btn btn-sm btn-primary" type="submit" data-confirm="Terapkan kategori saran?">Terapkan</button></form></div>{{else if .Data.ShowSugDash}}<p class="text-secondary small mb-2">Kategori saran: —</p>{{end}}{{end}}
+{{if and .Data.CanManage .Data.Fields}}<div class="card-body border-top"><h4>Field Kustom</h4>
 <form method="post" action="/documents/{{.Data.M.ID}}/fields"><div class="row">{{template "csrf" .}}
 {{range .Data.Fields}}<div class="col-md-6 mb-2"><label class="form-label">{{.Name}}{{if .Required}} *{{end}}</label>
 <input class="form-control" name="field_{{.ID}}" value="{{index $.Data.FieldVals .ID}}" placeholder="{{if .Options}}{{.Options}}{{else}}{{.Type}}{{end}}"/>
@@ -112,31 +112,31 @@
 <div class="col-12 text-end"><button class="btn btn-outline-primary" type="submit">Simpan Field</button></div>
 </div></form></div>{{end}}
 </div></div>
-<div class="card mb-3"><div class="card-header"><h3 class="card-title">Verifikasi Manusia (wajib)</h3></div>
+{{if .Data.CanVerify}}<div class="card mb-3"><div class="card-header"><h3 class="card-title">Verifikasi Manusia (wajib)</h3></div>
 <div class="card-body"><form method="post" action="/documents/{{.Data.M.ID}}/verify" class="d-flex gap-2">{{template "csrf" .}}
 <select class="form-select" style="max-width:200px" name="to"><option value="VERIFIED">VERIFIED</option><option value="REJECTED">REJECTED</option></select>
-<button class="btn btn-success" type="submit" onclick="return confirm('Tandai hasil verifikasi manusia?')">Sahkan</button></form>
-<p class="text-secondary small mt-2">OCR tidak pernah auto-verify. Penolakan/persetujuan tercatat beserta pelakunya.</p></div></div>
-<div class="card mb-3"><div class="card-header"><h3 class="card-title">Versi Baru</h3></div>
-<div class="card-body"><form method="post" action="/documents/{{.Data.M.ID}}/version" enctype="multipart/form-data"><div class="d-flex gap-2">{{template "csrf" .}}<input class="form-control" type="file" name="file" required/><input class="form-control" style="max-width:220px" name="note" placeholder="Catatan versi"/><button class="btn btn-primary" type="submit">Unggah</button></div></form>
+<button class="btn btn-success" type="submit" data-confirm="Tandai hasil verifikasi manusia?">Sahkan</button></form>
+<p class="text-secondary small mt-2">OCR tidak pernah auto-verify. Penolakan/persetujuan tercatat beserta pelakunya.</p></div></div>{{end}}
+{{if .Data.CanManage}}<div class="card mb-3"><div class="card-header"><h3 class="card-title">Versi Baru</h3></div>
+<div class="card-body"><form method="post" action="/documents/{{.Data.M.ID}}/version" enctype="multipart/form-data"><div class="d-flex gap-2">{{template "csrf" .}}<input class="form-control" type="file" name="file" aria-label="Berkas versi baru" required/><input class="form-control" style="max-width:220px" name="note" placeholder="Catatan versi"/><button class="btn btn-primary" type="submit">Unggah</button></div></form>
 <div class="table-responsive mt-2"><table class="table table-sm"><thead><tr><th>v</th><th>SHA-256</th><th>Ukuran</th><th>Catatan</th><th></th></tr></thead>
-<tbody>{{range .Data.Vers}}<tr><td>v{{.No}}</td><td><code>{{.Hash}}</code></td><td>{{.Size}}</td><td>{{.Note}}</td><td><div class="d-flex gap-1"><a class="btn btn-sm btn-ghost-secondary" href="/documents/{{$.Data.M.ID}}/version/{{.No}}">Unduh</a><form method="post" action="/documents/{{$.Data.M.ID}}/restore/{{.No}}">{{template "csrf" $}}<button class="btn btn-sm btn-outline-primary" type="submit" onclick="return confirm('Pulihkan sebagai versi baru?')">Restore</button></form></div></td></tr>
+<tbody>{{range .Data.Vers}}<tr><td>v{{.No}}</td><td><code>{{.Hash}}</code></td><td>{{.Size}}</td><td>{{.Note}}</td><td><div class="d-flex gap-1"><a class="btn btn-sm btn-ghost-secondary" href="/documents/{{$.Data.M.ID}}/version/{{.No}}">Unduh versi</a><form method="post" action="/documents/{{$.Data.M.ID}}/restore/{{.No}}">{{template "csrf" $}}<button class="btn btn-sm btn-outline-primary" type="submit" data-confirm="Pulihkan sebagai versi baru?">Pulihkan</button></form></div></td></tr>
 {{else}}<tr><td colspan="5" class="text-center text-secondary">Belum ada versi (unggah pertama tercatat sebagai v1 saat dibuat).</td></tr>{{end}}</tbody></table></div>
-<div class="card-body border-top d-flex gap-2"><a class="btn btn-sm btn-outline-primary" href="/documents/{{.Data.M.ID}}/compare?a=1&b=2">Bandingkan v1↔v2</a><span class="text-secondary small">Pilih versi di halaman banding.</span></div></div>
-{{if gt .Data.ApprTotal 0}}<div class="card mb-3"><div class="card-header"><h3 class="card-title">Persetujuan Bertingkat ({{.Data.ApprPending}} menunggu dari {{.Data.ApprTotal}})</h3></div>
+<div class="card-body border-top d-flex gap-2"><a class="btn btn-sm btn-outline-primary" href="/documents/{{.Data.M.ID}}/compare?a=1&b=2">Bandingkan v1↔v2</a><span class="text-secondary small">Pilih versi di halaman banding.</span></div></div>{{end}}
+{{if and (gt .Data.ApprTotal 0) .Data.CanApprove}}<div class="card mb-3"><div class="card-header"><h3 class="card-title">Persetujuan Bertingkat ({{.Data.ApprPending}} menunggu dari {{.Data.ApprTotal}})</h3></div>
 <div class="card-body"><form method="post" action="/documents/{{.Data.M.ID}}/approve" class="d-flex gap-2">{{template "csrf" .}}
 <input class="form-control" type="number" name="step" min="1" placeholder="Langkah" style="max-width:100px" required/>
 <input class="form-control" name="note" placeholder="Catatan"/>
 <button class="btn btn-success" type="submit" name="decision" value="approve">Setujui</button>
-<button class="btn btn-outline-danger" type="submit" name="decision" value="reject" onclick="return confirm('Tolak langkah ini?')">Tolak</button>
+<button class="btn btn-outline-danger" type="submit" name="decision" value="reject" data-confirm="Tolak langkah ini?">Tolak</button>
 </form><p class="text-secondary small mt-2 mb-0">Hanya peran yang ditugaskan pada langkah tersebut yang dapat memutuskan. APPROVED diblokir sampai semua langkah disetujui.</p></div></div>{{end}}
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">Relasi Dokumen</h3></div>
 <div class="list-group list-group-flush">{{range .Data.Rels}}<div class="list-group-item"><span class="badge bg-azure-lt me-2">{{.RelatedType}}</span>{{if eq .Relation "DIGABUNG_KE"}}<a href="/documents/{{.RelatedID}}">#{{.RelatedID}}</a> <span class="badge bg-yellow-lt">DIGABUNG_KE kanonis</span>{{else}}#{{.RelatedID}} <span class="text-secondary">· {{.Relation}}</span>{{end}}</div>{{else}}<div class="list-group-item text-secondary">Belum ada relasi tercatat.</div>{{end}}</div>
-<div class="card-body border-top"><form method="post" action="/documents/{{.Data.M.ID}}/link" class="row g-2">{{template "csrf" .}}
+{{if .Data.CanManage}}<div class="card-body border-top"><form method="post" action="/documents/{{.Data.M.ID}}/link" class="row g-2">{{template "csrf" .}}
 <div class="col-md-4"><select class="form-select" name="related_type"><option value="client">client</option><option value="request">request</option><option value="deed">deed</option><option value="invoice">invoice</option><option value="service">service</option><option value="company">company</option><option value="repertorium">repertorium</option><option value="will">will</option><option value="legalization">legalization</option></select></div>
 <div class="col-md-3"><input class="form-control" name="related_id" placeholder="ID terkait" required/></div>
 <div class="col-md-3"><input class="form-control" name="relation" placeholder="Relasi (lampiran…)"/></div>
-<div class="col-md-2"><button class="btn btn-outline-primary w-100" type="submit">Taut</button></div></form></div></div>
+<div class="col-md-2"><button class="btn btn-outline-primary w-100" type="submit">Taut</button></div></form></div>{{end}}</div>
 </div>
 <div class="col-lg-5">
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">Dipakai di mana</h3></div>
@@ -144,7 +144,7 @@
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">Pratinjau</h3></div>
 <div class="card-body text-center">{{if eq .Data.M.MIME "application/pdf"}}<p class="text-secondary">PDF — buka di tab baru (otorisasi + tercatat).</p>{{else if hasPrefix .Data.M.MIME "image/"}}<img src="/documents/{{.Data.M.ID}}/preview" class="img-fluid rounded border" alt="Pratinjau dokumen"/>{{else if hasSuffix .Data.M.Name ".docx"}}<iframe src="/documents/{{.Data.M.ID}}/preview" class="w-100 border rounded" style="height:280px" title="Pratinjau teks DOCX"></iframe><p class="text-secondary small mt-1">Teks saja (format diabaikan) — dokumen asli tetap sumber resmi.</p>{{else if hasSuffix .Data.M.Name ".xlsx"}}<iframe src="/documents/{{.Data.M.ID}}/preview" class="w-100 border rounded" style="height:280px" title="Pratinjau teks XLSX"></iframe><p class="text-secondary small mt-1">Nilai sel saja — file asli tetap sumber resmi.</p>{{else}}<p class="text-secondary">Pratinjau: PDF/gambar/DOCX/XLSX. Unduh untuk format lain.</p>{{end}}
 <div class="d-flex gap-2 justify-content-center flex-wrap"><a class="btn btn-sm btn-outline-primary" href="/documents/{{.Data.M.ID}}/preview" target="_blank">Buka Penuh</a>
-<a class="btn btn-sm btn-ghost-secondary" href="/documents/{{.Data.M.ID}}/previewwm" target="_blank" title="Overlay nama pengguna + ID (audit tercatat)">Watermark</a>
+<a class="btn btn-sm btn-ghost-secondary" href="/documents/{{.Data.M.ID}}/previewwm" target="_blank" title="Overlay nama pengguna + ID (audit tercatat)">Tanda Air</a>
 <form method="post" action="/documents/{{.Data.M.ID}}/scan">{{template "csrf" .}}<button class="btn btn-sm btn-ghost-secondary" type="submit" title="Pindai ClamAV on-demand (butuh CLAMAV_ADDR)">🛡 Pindai</button></form>
 <form method="post" action="/documents/{{.Data.M.ID}}/favorite">{{template "csrf" .}}<button class="btn btn-sm btn-ghost-secondary" type="submit">★ Favorit</button></form></div></div></div>
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">Workflow</h3></div>
@@ -158,9 +158,9 @@
 <div class="card-body">
 <form method="post" action="/documents/{{.Data.M.ID}}/share" class="row g-2 mb-2">{{template "csrf" .}}<div class="col-4"><input class="form-control" name="hours" placeholder="Jam (1-720)" value="24"/></div><div class="col-4"><input class="form-control" name="max" placeholder="Maks unduh" value="5"/></div><div class="col-4"><button class="btn btn-outline-primary w-100" type="submit">Buat Tautan</button></div></form>
 <form method="post" action="/documents/{{.Data.M.ID}}/archive" class="row g-2 mb-2">{{template "csrf" .}}<div class="col-5"><select class="form-select" name="location_id"><option value="">Lokasi…</option>{{range .Data.Locs}}<option value="{{.ID}}">{{.Code}}</option>{{end}}</select></div><div class="col-4"><select class="form-select" name="movement"><option>STORE</option><option>RETRIEVE</option><option>RETURN</option><option>TRANSFER</option></select></div><div class="col-3"><button class="btn btn-outline-primary w-100" type="submit">Catat</button></div><input class="form-control mt-2" name="note" placeholder="Catatan perpindahan"/></form>
-<form method="post" action="/documents/{{.Data.M.ID}}/hold" class="d-flex gap-2 mb-2">{{template "csrf" .}}<input class="form-control" name="reason" placeholder="Alasan legal hold" required/><button class="btn btn-warning" type="submit">Hold</button></form>
-{{if .Data.Holds}}<div class="alert alert-danger py-2">Legal hold aktif — penghancuran DITOLAK.</div>{{end}}
-<form method="post" action="/documents/{{.Data.M.ID}}/disposition" class="d-flex gap-2">{{template "csrf" .}}<select class="form-select" name="action"><option>RETAIN</option><option>DESTROY_REQUEST</option><option>DESTROYED</option></select><button class="btn btn-outline-danger" type="submit" onclick="return confirm('Catat keputusan disposisi?')">Catat</button></form>
+<form method="post" action="/documents/{{.Data.M.ID}}/hold" class="d-flex gap-2 mb-2">{{template "csrf" .}}<input class="form-control" name="reason" placeholder="Alasan tahan hukum" required/><button class="btn btn-warning" type="submit">Tahan</button></form>
+{{if .Data.Holds}}<div class="alert alert-danger py-2">Tahan hukum aktif — penghancuran DITOLAK.</div>{{end}}
+<form method="post" action="/documents/{{.Data.M.ID}}/disposition" class="d-flex gap-2">{{template "csrf" .}}<select class="form-select" name="action" aria-label="Keputusan disposisi"><option>RETAIN</option><option>DESTROY_REQUEST</option><option>DESTROYED</option></select><button class="btn btn-outline-danger" type="submit" data-confirm="Catat keputusan disposisi?">Catat</button></form>
 <div class="mt-2 small">{{range .Data.Hist}}<div>📦 {{.Move}} {{.Loc}} · {{.Actor}} · {{.At}}</div>{{else}}<span class="text-secondary">Belum ada riwayat fisik.</span>{{end}}</div>
 </div></div>
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">Hasil OCR + Saran Prefill</h3><span class="ms-auto badge bg-yellow-lt">wajib verifikasi manusia</span></div>
@@ -195,7 +195,7 @@
 {{define "dms_ocr"}}{{template "head" .}}{{template "page_open" .}}
 <nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Antrean OCR</li></ol></nav>
 <div class="card"><div class="card-header"><h3 class="card-title">Antrean OCR (Tesseract lokal)</h3><div class="ms-auto"><form method="post" action="/dms/ocr/run">{{template "csrf" .}}<button class="btn btn-primary" type="submit">Proses 1 Pekerjaan</button></form></div></div>
-<div class="table-responsive"><table class="table card-table"><thead><tr><th>ID</th><th>File</th><th>Status</th><th>Percobaan</th><th>Error</th></tr></thead>
+<div class="table-responsive"><table class="table card-table"><thead><tr><th>ID</th><th>Berkas</th><th>Status</th><th>Percobaan</th><th>Galat</th></tr></thead>
 <tbody>{{range .Data}}<tr><td>{{.ID}}</td><td><a href="/documents/{{.FileID}}">#{{.FileID}}</a></td><td>{{.Status}}</td><td>{{.Attempts}}</td><td class="text-danger small">{{.LastErr}}</td></tr>
 {{else}}<tr><td colspan="5" class="text-center text-secondary py-3">Antrean kosong. Unggah berkas untuk menambah pekerjaan otomatis.</td></tr>{{end}}</tbody></table></div></div>
 {{template "page_close" .}}{{end}}
@@ -217,7 +217,7 @@
 <div class="col-md-3 mb-2"><input class="form-control" name="room" placeholder="Ruang"/></div>
 <div class="col-md-3 mb-2"><input class="form-control" name="shelf" placeholder="Rak"/></div>
 <div class="col-md-2 mb-2"><input class="form-control" name="box" placeholder="Boks"/></div>
-<div class="col-md-1 mb-2"><button class="btn btn-primary w-100" type="submit">OK</button></div>
+<div class="col-md-1 mb-2"><button class="btn btn-primary w-100" type="submit">Simpan</button></div>
 </div></form></div>
 <div class="card"><div class="card-header"><h3 class="card-title">Lokasi</h3><div class="ms-auto"><a class="btn btn-sm btn-outline-primary" href="/dms/archive/labels">Cetak Label QR</a></div></div>
 <div class="table-responsive"><table class="table card-table"><thead><tr><th>Kode</th><th>Ruang</th><th>Rak</th><th>Boks</th></tr></thead>
@@ -228,8 +228,8 @@
 {{template "page_close" .}}{{end}}
 
 {{define "dms_retention"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Retensi & Legal Hold</li></ol></nav>
-<div class="card mb-3"><div class="card-header"><h3 class="card-title">Legal Hold Aktif (blokir penghancuran)</h3></div>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Retensi &amp; Tahan Hukum</li></ol></nav>
+<div class="card mb-3"><div class="card-header"><h3 class="card-title">Tahan Hukum Aktif (blokir penghancuran)</h3></div>
 <div class="table-responsive"><table class="table card-table"><thead><tr><th>ID</th><th>Berkas</th><th>Alasan</th><th>Sejak</th><th></th></tr></thead>
 <tbody>{{range .Data.Holds}}<tr><td>{{.ID}}</td><td><a href="/documents/{{.FileID}}">{{.Name}}</a></td><td>{{.Reason}}</td><td>{{.At}}</td><td><form method="post" action="/dms/holds/{{.ID}}/release">{{template "csrf" $}}<button class="btn btn-sm btn-outline-primary" type="submit">Lepas</button></form></td></tr>
 {{else}}<tr><td colspan="5" class="text-center text-secondary py-3">Tidak ada hold aktif.</td></tr>{{end}}</tbody></table></div></div>
@@ -244,7 +244,7 @@
 {{define "dms_duplicates"}}{{template "head" .}}{{template "page_open" .}}
 <nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Duplikat</li></ol></nav>
 <div class="card"><div class="card-header"><h3 class="card-title">Kandidat Duplikat (SHA-256 sama)</h3></div>
-<div class="list-group list-group-flush">{{range .Data}}<div class="list-group-item"><code>{{.SHA}}</code><div class="small text-secondary">ID: {{.IDs}} ({{.N}} berkas) — tinjau manual; tautkan relasi bila memang sama, jangan hapus otomatis.</div><form method="post" action="/dms/duplicates/merge" class="mt-1">{{template "csrf" $}}<input type="hidden" name="ids" value="{{.IDs}}"/><button class="btn btn-sm btn-outline-primary" type="submit" onclick="return confirm('Gabungkan ke ID terkecil? Berkas tetap tersimpan, hanya ditautkan.')">Gabungkan ke kanonis</button></form></div>
+<div class="list-group list-group-flush">{{range .Data}}<div class="list-group-item"><code>{{.SHA}}</code><div class="small text-secondary">ID: {{.IDs}} ({{.N}} berkas) — tinjau manual; tautkan relasi bila memang sama, jangan hapus otomatis.</div><form method="post" action="/dms/duplicates/merge" class="mt-1">{{template "csrf" $}}<input type="hidden" name="ids" value="{{.IDs}}"/><button class="btn btn-sm btn-outline-primary" type="submit" data-confirm="Gabungkan ke ID terkecil? Berkas tetap tersimpan, hanya ditautkan.">Gabungkan ke kanonis</button></form></div>
 {{else}}<div class="list-group-item text-secondary">Tidak ada duplikat terdeteksi.</div>{{end}}</div></div>
 {{template "page_close" .}}{{end}}
 
@@ -264,7 +264,7 @@
 <nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/dms">DMS</a></li><li class="breadcrumb-item active">Template Checklist</li></ol></nav>
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">Paket Standar Notaris-PPAT</h3><div class="ms-auto"><form method="post" action="/dms/checklists/seed">{{template "csrf" .}}<button class="btn btn-sm btn-success" type="submit" title="Pasang 27 paket standar yang belum ada">⚡ Pasang Standar (27 paket)</button></form></div></div>
 <div class="card-body"><p class="text-secondary small mb-0">Sekali klik: PT (dirian+ubah+bubar) · CV (dirian+ubah) · Firma · Yayasan · Koperasi · PPAT (AJB/Hibah/Tukar/APHB/Inbreng/SKMHT/APHT) · Jual-beli · Kuasa · Prenup · Wasiat · HUTANG · PK-UMUM · Sewa · AHU · OSS — total 27 paket. Yang sudah ada dilewati. Setelah itu setiap permohonan baru otomatis dapat checklist (paket PRO+).</p></div></div>
-<div class="card mb-3"><div class="card-header"><h3 class="card-title">Portabilitas Antar-Kantor</h3><div class="ms-auto"><a class="btn btn-sm btn-outline-primary" href="/dms/checklists/export" title="Unduh seluruh template checklist + alur kerja kantor ini sebagai JSON">⬇ Export JSON</a></div></div>
+<div class="card mb-3"><div class="card-header"><h3 class="card-title">Portabilitas Antar-Kantor</h3><div class="ms-auto"><a class="btn btn-sm btn-outline-primary" href="/dms/checklists/export" title="Unduh seluruh template checklist + alur kerja kantor ini sebagai JSON">⬇ Ekspor JSON</a></div></div>
 <div class="card-body"><form method="post" action="/dms/checklists/import" enctype="multipart/form-data" class="row align-items-end">{{template "csrf" .}}
 <div class="col-md-6 mb-2"><label class="form-label" for="f_port_file">Berkas JSON hasil export kantor lain</label><input class="form-control" id="f_port_file" type="file" name="file" accept=".json,application/json" required/></div>
 <div class="col-md-2 mb-2"><button class="btn btn-secondary w-100" type="submit" title="Impor paket checklist + alur kerja dari JSON">⬆ Import</button></div>
@@ -288,5 +288,5 @@
 <img src="/qr?d={{.Code}}" alt="QR {{.Code}}" style="width:140px;height:140px"/>
 <h4 class="mt-2">{{.Code}}</h4><p class="text-secondary small mb-0">{{$.Data.Office}}<br/>{{.Room}} · {{.Shelf}} · {{.Box}}</p>
 </div></div></div>{{else}}<div class="col-12"><div class="alert alert-warning">Belum ada lokasi. <a href="/dms/archive">Buat dulu →</a></div></div>{{end}}</div>
-<div class="no-print mt-3"><button class="btn btn-primary" onclick="window.print()">Cetak Label</button></div>
+<div class="no-print mt-3"><button class="btn btn-primary" data-action="print">Cetak Label</button></div>
 {{template "page_close" .}}{{end}}

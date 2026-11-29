@@ -2,7 +2,7 @@
 <div class="card"><div class="card-body text-center py-5">
 <h1 class="display-6">403 — Akses Ditolak</h1>
 <p class="text-secondary">Peran Anda ({{.Data.Role}}) tidak memiliki izin untuk halaman ini. Minta akses ke notaris/office admin bila memang membutuhkan.</p>
-<a class="btn btn-primary" href="/">Kembali ke Dashboard</a>
+<a class="btn btn-primary" href="/">Kembali ke Dasbor</a>
 </div></div>
 {{template "page_close" .}}{{end}}
 
@@ -10,13 +10,13 @@
 <div class="card"><div class="card-body text-center py-5">
 <h1 class="display-6">404 — Tidak Ditemukan</h1>
 <p class="text-secondary">Jalur {{.Data.Path}} tidak ada atau telah dipindahkan.</p>
-<a class="btn btn-primary" href="/">Kembali ke Dashboard</a>
+<a class="btn btn-primary" href="/">Kembali ke Dasbor</a>
 </div></div>
 {{template "page_close" .}}{{end}}
 
 {{define "deed_detail"}}{{template "head" .}}{{template "page_open" .}}
 <div class="row"><div class="col-md-7">
-<div class="card"><div class="card-header"><h3 class="card-title">#{{.Data.Deed.ID}} — {{.Data.Deed.Title}}</h3></div>
+<div class="card"><div class="card-header"><h2 class="card-title">#{{.Data.Deed.ID}} — {{.Data.Deed.Title}}</h2></div>
 <div class="card-body"><dl class="row">
 <dt class="col-4">Nomor</dt><dd class="col-8">{{.Data.Deed.Number}}</dd>
 <dt class="col-4">Jenis</dt><dd class="col-8">{{.Data.Deed.Kind}}</dd>
@@ -27,7 +27,7 @@
 {{if .Data.Seal}}<div class="alert alert-success mt-2 mb-0 small">Segel verifikasi: <code>{{.Data.Seal}}</code> · cek di <a href="/verify?code={{.Data.Seal}}">/verify</a><br/><span class="text-secondary">TTE internal (hash tersertifikasi sistem, bukan PSrE). Berlaku sebagai segel integritas naskah + identitas penandatangan tercatat.</span></div>{{end}}
 <div class="d-flex gap-2 mt-3">
 <form method="post" action="/tasks" class="d-inline">{{template "csrf" .}}<input type="hidden" name="title" value="Tindaklanjuti draft: {{.Data.Deed.Title}}"/><input type="hidden" name="ref_type" value="deed"/><input type="hidden" name="ref_id" value="{{.Data.Deed.ID}}"/><button class="btn btn-outline-warning" type="submit" title="Buat tugas Todo tertaut ke draft ini — bisa preview & edit dari /tasks">+ Todo</button></form>
-{{if and .Data.CanApprove (ne .Data.Deed.Status "APPROVED")}}<form method="post" action="/deeds/{{.Data.Deed.ID}}/review">{{template "csrf" .}}<button class="btn btn-outline-primary" type="submit">Kirim Review</button></form>
+{{if and .Data.CanApprove (ne .Data.Deed.Status "APPROVED")}}<form method="post" action="/deeds/{{.Data.Deed.ID}}/review">{{template "csrf" .}}<button class="btn btn-outline-primary" type="submit">Kirim untuk Tinjauan</button></form>
 <form method="post" action="/deeds/{{.Data.Deed.ID}}/approve" class="d-flex flex-wrap gap-1 mt-2">{{template "csrf" .}}<input class="form-control" name="number" placeholder="No. akta" required style="max-width:130px"/><input class="form-control" name="witness1" placeholder="Saksi 1 (nama)" required style="max-width:150px"/><input class="form-control" name="witness1_id" placeholder="ID Saksi 1" style="max-width:110px"/><input class="form-control" name="witness2" placeholder="Saksi 2 (nama)" required style="max-width:150px"/><input class="form-control" name="witness2_id" placeholder="ID Saksi 2" style="max-width:110px"/><input class="form-control" name="read_place" placeholder="Tempat pembacaan" required style="max-width:150px"/><input class="form-control" name="renvoi_note" placeholder="Renvoi (opsional)"/><button class="btn btn-success" type="submit" data-confirm="Sahkan akta? Formalitas (saksi + pembacaan) tercatat permanen. Repertorium otomatis.">Sahkan</button></form>{{end}}
 <a class="btn btn-ghost-primary" href="/deeds/{{.Data.Deed.ID}}/pdf">PDF</a>
 <a class="btn btn-ghost-primary" href="/deeds/{{.Data.Deed.ID}}/docx">DOCX</a>
@@ -45,7 +45,7 @@
 <div id="deedbody" class="form-control mb-2" contenteditable="true" style="min-height:160px;overflow:auto" aria-label="Isi revisi">{{safeHTML .Data.Body}}</div>
 <input type="hidden" name="content" id="deedcontent"/>
 <input class="form-control mb-2" name="note" placeholder="Catatan revisi"/>
-<div class="d-flex gap-2"><button class="btn btn-primary" type="submit">Simpan Revisi</button><button class="btn btn-outline-primary" type="button" onclick="window.print()">Cetak / Pratinjau</button></div>
+<div class="d-flex gap-2"><button class="btn btn-primary" type="submit">Simpan Revisi</button><button class="btn btn-outline-primary" type="button" data-action="print">Cetak / Pratinjau</button></div>
 <p class="text-secondary small mt-2">Editor kaya tersanitasi server (b, i, u, list, h3/h4) — skrip & atribut dibuang. Final yang disahkan terkunci; perubahan setelahnya harus revisi tercatat baru.</p>
 </div></form>
 <script>
@@ -64,7 +64,7 @@ window.insertClause=insertClause;
 </script>
 </div>
 {{if .Data.Clauses}}<div class="card mt-3"><div class="card-header"><h3 class="card-title">Pustaka Klausul — klik untuk menyisipkan</h3></div>
-<div class="list-group list-group-flush">{{range .Data.Clauses}}<div class="list-group-item"><strong>{{.Title}}</strong> <span class="text-secondary small">{{.Tags}}</span><textarea id="clause-{{.ID}}" class="d-none">{{.Body}}</textarea><pre class="small p-2 bg-light border rounded mt-1" style="white-space:pre-wrap;max-height:100px;overflow:auto">{{.Body}}</pre><button class="btn btn-sm btn-outline-primary" type="button" onclick="insertClause('clause-{{.ID}}')">Sisipkan ↓</button></div>{{end}}</div></div>{{end}}
+<div class="list-group list-group-flush">{{range .Data.Clauses}}<div class="list-group-item"><strong>{{.Title}}</strong> <span class="text-secondary small">{{.Tags}}</span><textarea id="clause-{{.ID}}" class="d-none">{{.Body}}</textarea><pre class="small p-2 bg-light border rounded mt-1" style="white-space:pre-wrap;max-height:100px;overflow:auto">{{.Body}}</pre><button class="btn btn-sm btn-outline-primary" type="button" data-action="insert-clause" data-clause-id="clause-{{.ID}}">Sisipkan ↓</button></div>{{end}}</div></div>{{end}}
 <div class="card mt-3"><div class="card-header"><h3 class="card-title">Informasi Akta</h3></div>
 <div class="card-body p-0 table-responsive"><table class="table mb-0"><tbody>
 <tr><td class="text-secondary">Nomor</td><td><strong>{{.Data.Deed.Number}}</strong></td></tr>
@@ -93,7 +93,7 @@ window.insertClause=insertClause;
 {{if .Data.Timeline}}<div class="card mt-3"><div class="card-header"><h3 class="card-title">Linimasa Akta</h3></div>
 <div class="list-group list-group-flush">{{range .Data.Timeline}}<div class="list-group-item"><span class="badge bg-azure-lt me-2">{{.Kind}}</span>{{.Text}}<span class="text-secondary small ms-2">{{.At}}</span></div>{{end}}</div></div>{{end}}
 {{if .Data.CanEdit}}<div class="card mt-3"><div class="card-header"><h3 class="card-title">Berkas Tertaut (DMS)</h3><div class="ms-auto"><a class="btn btn-sm btn-outline-primary" href="/deeds/{{.Data.Deed.ID}}/package">Paket ZIP</a></div></div>
-<div class="list-group list-group-flush">{{range .Data.Attached}}<a class="list-group-item" href="/documents/{{.ID}}">{{.Name}}</a>{{else}}<div class="list-group-item text-secondary">Belum ada berkas tertaut.</div>{{end}}</div>
+<div class="list-group list-group-flush">{{range .Data.Attached}}<a class="list-group-item" href="/documents/{{.ID}}" title="Buka detail dokumen">{{.Name}}</a>{{else}}<div class="list-group-item text-secondary">Belum ada berkas tertaut.</div>{{end}}</div>
 <form method="post" action="/deeds/{{.Data.Deed.ID}}/attach"><div class="card-body d-flex gap-1">{{template "csrf" .}}<input class="form-control" name="file_id" placeholder="ID berkas DMS"/><button class="btn btn-sm btn-outline-primary" type="submit">Tautkan</button></div></form></div>{{end}}
 </div>
 <div class="col-lg-5 no-print"><div class="card"><div class="card-header"><h3 class="card-title">Riwayat Versi</h3></div>
@@ -138,8 +138,8 @@ apply();
 {{template "page_close" .}}{{end}}
 
 {{define "office"}}{{template "head" .}}{{template "page_open" .}}
-<div class="card"><div class="card-header"><h3 class="card-title">Profil Kantor</h3><div class="ms-auto d-flex gap-2"><span class="badge bg-azure-lt">Paket {{.Data.Plan}}</span><a class="btn btn-sm btn-outline-primary" href="/office/license">Lisensi</a><a class="btn btn-sm btn-outline-primary" href="/office/mandates">Mandat Pengganti</a><a class="btn btn-sm btn-outline-primary" href="/office/export">Ekspor ZIP</a><form method="post" action="/office/backup" class="d-inline">{{template "csrf" .}}<button class="btn btn-sm btn-outline-primary" type="submit" title="Dump MySQL via mysqldump lalu gzip + enkripsi GPG ke storage/backups/*.sql.gz.gpg (butuh biner mysqldump+gpg dan GPG_RECIPIENT di server)" onclick="return confirm('Buat backup database terenkripsi sekarang?')">Backup DB</button></form></div></div>
-{{if .Data.LegacyPlaintext}}<div class="alert alert-danger m-3" role="alert"><strong>Peringatan keamanan:</strong> masih ada {{.Data.LegacyPlaintext}} file backup <em>plaintext</em> lama (storage/backups/backup-*.sql) yang bisa dibaca siapa pun di server. Backup baru sudah terenkripsi (.sql.gz.gpg). Hapus file lama secara manual setelah memastikan backup terenkripsi bisa di-restore:<form method="post" action="/office/backup/purge-plaintext" class="d-inline ms-2">{{template "csrf" .}}<button class="btn btn-sm btn-danger" type="submit" onclick="return confirm('HAPUS {{.Data.LegacyPlaintext}} file backup plaintext lama? Pastikan backup terenkripsi (.sql.gz.gpg) sudah bisa di-restore. Tindakan ini tidak dapat dibatalkan.')">Hapus file plaintext lama</button></form></div>{{end}}
+<div class="card"><div class="card-header"><h3 class="card-title">Profil Kantor</h3><div class="ms-auto d-flex gap-2"><span class="badge bg-azure-lt">Paket {{.Data.Plan}}</span><a class="btn btn-sm btn-outline-primary" href="/office/license">Lisensi</a><a class="btn btn-sm btn-outline-primary" href="/office/mandates">Mandat Pengganti</a><a class="btn btn-sm btn-outline-primary" href="/office/export">Ekspor ZIP</a><form method="post" action="/office/backup" class="d-inline">{{template "csrf" .}}<button class="btn btn-sm btn-outline-primary" type="submit" title="Dump MySQL via mysqldump lalu gzip + enkripsi GPG ke storage/backups/*.sql.gz.gpg (butuh biner mysqldump+gpg dan GPG_RECIPIENT di server)" data-confirm="Buat backup database terenkripsi sekarang?">Backup DB</button></form></div></div>
+{{if .Data.LegacyPlaintext}}<div class="alert alert-danger m-3" role="alert"><strong>Peringatan keamanan:</strong> masih ada {{.Data.LegacyPlaintext}} file backup <em>plaintext</em> lama (storage/backups/backup-*.sql) yang bisa dibaca siapa pun di server. Backup baru sudah terenkripsi (.sql.gz.gpg). Hapus file lama secara manual setelah memastikan backup terenkripsi bisa di-restore:<form method="post" action="/office/backup/purge-plaintext" class="d-inline ms-2">{{template "csrf" .}}<button class="btn btn-sm btn-danger" type="submit" data-confirm="HAPUS {{.Data.LegacyPlaintext}} file backup plaintext lama? Pastikan backup terenkripsi (.sql.gz.gpg) sudah bisa di-restore. Tindakan ini tidak dapat dibatalkan.">Hapus file plaintext lama</button></form></div>{{end}}
 <form method="post" action="/office"><div class="card-body row">{{template "csrf" .}}
 <div class="col-md-6 mb-2"><label class="form-label">Nama kantor</label><input class="form-control" name="name" value="{{.Data.Name}}" required/></div>
 <div class="col-md-6 mb-2"><label class="form-label">Nama notaris</label><input class="form-control" name="notary" value="{{.Data.Notary}}" required/></div>
@@ -148,7 +148,7 @@ apply();
 <div class="col-md-4 mb-2"><label class="form-label">Email</label><input class="form-control" name="email" value="{{.Data.Email}}"/></div>
 <div class="col-12 mb-2"><label class="form-label">Alamat</label><textarea class="form-control" name="address" rows="2">{{.Data.Address}}</textarea></div>
 <div class="col-12 mb-2"><label class="form-check"><input class="form-check-input" type="checkbox" name="strict_checklist" value="1" {{if .Data.Strict}}checked{{end}}/><span class="form-check-label"><strong>Mode ketat checklist</strong> — bila aktif, permohonan tidak bisa ke IN_REVIEW/APPROVED selama masih ada item MISSING.</span></label></div>
-<div class="col-12 mb-2"><label class="form-label">Override SLA per layanan (JSON)</label><textarea class="form-control font-monospace" name="sla_days_json" rows="3" placeholder='cth. {"PPAT-AJB": 5, "default": 10}' spellcheck="false">{{.Data.SLAJSON}}</textarea><div class="form-text">Kunci = kode layanan persis (cth. PPAT-AJB) atau <code>default</code> untuk semua kode lain; nilai = hari (&gt; 0). Kosongkan = pakai bawaan. Berlaku di dashboard &amp; laporan.</div></div>
+<div class="col-12 mb-2"><label class="form-label">Timpa SLA per layanan (JSON)</label><textarea class="form-control font-monospace" name="sla_days_json" rows="3" placeholder='cth. {"PPAT-AJB": 5, "default": 10}' spellcheck="false">{{.Data.SLAJSON}}</textarea><div class="form-text">Kunci = kode layanan persis (cth. PPAT-AJB) atau <code>default</code> untuk semua kode lain; nilai = hari (&gt; 0). Kosongkan = pakai bawaan. Berlaku di dasbor &amp; laporan.</div></div>
 <div class="col-12 text-end"><button class="btn btn-primary" type="submit">Simpan</button></div>
 </div></form></div>
 <div class="card mt-3"><div class="card-header"><h3 class="card-title">Aktivasi Kantor ({{.Data.Activation.Done}}/{{.Data.Activation.Total}})</h3><div class="ms-auto text-secondary small">Go-Live: seed checklist, seed+approve template, tarif, uji 1 permohonan, mode ketat</div></div>
@@ -162,7 +162,7 @@ apply();
 {{template "page_close" .}}{{end}}
 
 {{define "license"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/office">Kantor</a></li><li class="breadcrumb-item active">Lisensi</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/office">Kantor</a></li><li class="breadcrumb-item active">Lisensi</li></ol></nav>
 <div class="card"><div class="card-header"><h3 class="card-title">Lisensi Instalasi (satu kantor)</h3></div>
 <form method="post" action="/office/license"><div class="card-body">{{template "csrf" .}}
 <p class="text-secondary">Instalasi mandiri per kantor — kunci ini informasional, tidak pernah mengunci Anda keluar. Status: <strong>{{.Data.Status}}</strong></p>
@@ -180,18 +180,18 @@ apply();
 <div class="col-md-2 mb-2"><select class="form-select" name="recurrence"><option value="NONE">Sekali</option><option value="DAILY">Harian</option><option value="WEEKLY">Mingguan</option><option value="MONTHLY">Bulanan</option></select></div>
 <div class="col-md-2 mb-2"><select class="form-select" name="ref_type"><option value="">Tanpa tautan</option><option value="deed">Akta #</option><option value="request">Permohonan #</option><option value="client">Klien #</option><option value="file">Berkas #</option></select></div>
 <div class="col-md-1 mb-2"><input class="form-control" name="ref_id" placeholder="ID"/></div>
-<div class="col-md-1 mb-2"><button class="btn btn-primary w-100" type="submit">OK</button></div>
+<div class="col-md-1 mb-2"><button class="btn btn-primary w-100" type="submit">Simpan</button></div>
 <div class="col-12"><p class="text-secondary small mb-0">Tips: dari halaman akta klik <strong>+ Todo</strong> — tugas terisi otomatis + bisa preview &amp; edit cepat di bawah tanpa pindah halaman.</p></div>
 </div></form></div>
 <div class="card"><div class="card-header"><h3 class="card-title">Daftar Tugas</h3></div>
 <div class="table-responsive"><table class="table card-table"><thead><tr><th>ID</th><th>Judul</th><th>Tenggat</th><th>Status</th><th></th></tr></thead>
 <tbody>{{range .Data}}<tr><td>{{.ID}}</td><td>{{.Title}}{{if ne .Rec "NONE"}} <span class="badge bg-azure-lt">{{.Rec}}</span>{{end}}{{if .RefType}} <span class="text-secondary small">{{refLink .RefType .RefID}}</span>{{end}}
 {{if and (eq .RefType "deed") .DeedTitle}}<div class="mt-1"><span class="badge bg-blue-lt">{{.DeedStatus}} · v{{.DeedVersion}}</span>{{if .DeedLocked}} <span class="badge bg-red-lt">🔒 terkunci</span>{{end}} <strong>{{.DeedTitle}}</strong></div>
-<details class="mt-1"><summary class="text-primary" style="cursor:pointer">👁 Preview draft (klik)</summary><div class="p-2 bg-light border rounded small mt-1" style="white-space:pre-wrap;max-height:220px;overflow:auto">{{.DeedPreview}}</div>
-<div class="d-flex gap-1 mt-1 flex-wrap"><a class="btn btn-sm btn-outline-primary" href="/deeds/{{.RefID}}" target="_blank">Buka penuh</a><a class="btn btn-sm btn-ghost-secondary" href="/deeds/{{.RefID}}#deedform">Edit di halaman akta →</a></div></details>
-{{if not .DeedLocked}}<details class="mt-1"><summary class="text-success" style="cursor:pointer">✏️ Edit cepat dari sini</summary>
-<form method="post" action="/deeds/{{.RefID}}/version"><div class="mt-1">{{template "csrf" $}}<textarea class="form-control" name="content" rows="5" placeholder="Tulis revisi di sini — tersimpan sebagai versi baru…"></textarea><input class="form-control mt-1" name="note" placeholder="Catatan revisi (cth. perbaiki pasal 3)"/><button class="btn btn-sm btn-success mt-1" type="submit" onclick="return confirm('Simpan sebagai versi baru?')">Simpan revisi</button></div></form></details>{{end}}
-{{else if and (eq .RefType "deed") (eq .DeedTitle "")}}<div class="text-warning small mt-1">⚠ Draft tidak ditemukan / beda kantor.</div>{{end}}
+<details class="mt-1"><summary class="text-primary" style="cursor:pointer">👁 Pratinjau draf (klik)</summary><div class="p-2 bg-light border rounded small mt-1" style="white-space:pre-wrap;max-height:220px;overflow:auto">{{.DeedPreview}}</div>
+<div class="d-flex gap-1 mt-1 flex-wrap"><a class="btn btn-sm btn-outline-primary" href="/deeds/{{.RefID}}" target="_blank">Buka penuh</a><a class="btn btn-sm btn-ghost-secondary" href="/deeds/{{.RefID}}#deedform">Ubah di halaman akta →</a></div></details>
+{{if not .DeedLocked}}<details class="mt-1"><summary class="text-success" style="cursor:pointer">✏️ Ubah cepat dari sini</summary>
+<form method="post" action="/deeds/{{.RefID}}/version"><div class="mt-1">{{template "csrf" $}}<textarea class="form-control" name="content" rows="5" placeholder="Tulis revisi di sini — tersimpan sebagai versi baru…"></textarea><input class="form-control mt-1" name="note" placeholder="Catatan revisi (cth. perbaiki pasal 3)"/><button class="btn btn-sm btn-success mt-1" type="submit" data-confirm="Simpan sebagai versi baru?">Simpan revisi</button></div></form></details>{{end}}
+{{else if and (eq .RefType "deed") (eq .DeedTitle "")}}<div class="text-warning small mt-1">⚠ Draf tidak ditemukan / beda kantor.</div>{{end}}
 </td><td>{{.Due}}</td><td>{{.Status}}</td><td>{{if eq .Status "OPEN"}}<form method="post" action="/tasks/{{.ID}}/done">{{template "csrf" $}}<button class="btn btn-sm btn-success" type="submit">Selesai</button></form>{{end}}</td></tr>
 {{else}}<tr><td colspan="5" class="text-center text-secondary py-4">Tidak ada tugas terbuka. Tambahkan di atas.</td></tr>{{end}}</tbody></table></div></div>
 {{template "page_close" .}}{{end}}
@@ -203,7 +203,7 @@ apply();
 <div class="col-md-4 mb-2"><input class="form-control" name="description" placeholder="Uraian" required/></div>
 <div class="col-md-2 mb-2"><input class="form-control" name="amount" placeholder="Nominal" required/></div>
 <div class="col-md-2 mb-2"><input class="form-control" type="date" name="spent_at"/></div>
-<div class="col-md-1 mb-2"><button class="btn btn-primary w-100" type="submit">OK</button></div>
+<div class="col-md-1 mb-2"><button class="btn btn-primary w-100" type="submit">Simpan</button></div>
 </div></form></div>
 <div class="card"><div class="table-responsive"><table class="table card-table"><thead><tr><th>ID</th><th>Kategori</th><th>Uraian</th><th>Nominal</th><th>Tanggal</th></tr></thead>
 <tbody>{{range .Data}}<tr><td>{{.ID}}</td><td>{{.Cat}}</td><td>{{.Desc}}</td><td>{{.Amount}}</td><td>{{.At}}</td></tr>
@@ -216,7 +216,7 @@ apply();
 <div class="col-md-3 mb-2"><select class="form-select" name="service_id"><option value="">— Layanan —</option>{{range .Data.Services}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></div>
 <div class="col-md-5 mb-2"><input class="form-control" name="name" placeholder="Nama tarif" required/></div>
 <div class="col-md-3 mb-2"><input class="form-control" name="amount" placeholder="Nominal" required/></div>
-<div class="col-md-1 mb-2"><button class="btn btn-primary w-100" type="submit">OK</button></div>
+<div class="col-md-1 mb-2"><button class="btn btn-primary w-100" type="submit">Simpan</button></div>
 </div></form></div>
 <div class="card"><div class="table-responsive"><table class="table card-table"><thead><tr><th>ID</th><th>Nama</th><th>Nominal</th><th>Aktif</th></tr></thead>
 <tbody>{{range .Data.Tariffs}}<tr><td>{{.ID}}</td><td>{{.Name}}</td><td>{{.Amount}}</td><td>{{.Active}}</td></tr>
@@ -230,9 +230,9 @@ apply();
 {{template "page_close" .}}{{end}}
 
 {{define "roles"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/settings">Pengaturan</a></li><li class="breadcrumb-item active">Role & Permission</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/settings">Pengaturan</a></li><li class="breadcrumb-item active">Peran &amp; Izin</li></ol></nav>
 <div class="alert alert-info">Penegakan izin berjalan di server (<code>internal/rbac</code>) dan dicerminkan ke tabel <code>role_permissions</code> (migrasi 010). Matriks ini read-only — perubahan izin lewat kode + migrasi, tercatat audit.</div>
-<div class="card mb-3"><div class="card-header"><h3 class="card-title">Matriks Izin (9 peran × 19 izin)</h3></div>
+<div class="card mb-3"><div class="card-header"><h2 class="card-title">Matriks Izin (9 peran × 19 izin)</h2></div>
 <div class="table-responsive"><table class="table card-table table-vcenter"><thead><tr><th>Izin</th>{{range .Data.Roles}}<th>{{.}}</th>{{end}}</tr></thead>
 <tbody>{{range $p := .Data.Perms}}<tr><td><code>{{$p}}</code></td>{{range $r := $.Data.Roles}}<td class="text-center">{{if index $.Data.Granted (print $r "|" $p)}}<span class="badge bg-green-lt">✓</span>{{else}}<span class="text-secondary">–</span>{{end}}</td>{{end}}</tr>{{end}}</tbody></table></div></div>
 <div class="card"><div class="card-header"><h3 class="card-title">Pengguna per Peran</h3><div class="ms-auto"><a class="btn btn-sm btn-primary" href="/settings">Kelola Pengguna</a></div></div>
@@ -241,7 +241,7 @@ apply();
 {{template "page_close" .}}{{end}}
 
 {{define "offices"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item active">Multi-Kantor</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item active">Multi-Kantor</li></ol></nav>
 <div class="alert alert-info">Bertindak lintas-kantor membutuhkan paket <strong>ENTERPRISE</strong> pada kantor tujuan. Aksi tercatat di audit.</div>
 <div class="card"><div class="card-header"><h3 class="card-title">Kantor & Paket</h3></div>
 <div class="table-responsive"><table class="table card-table"><thead><tr><th>ID</th><th>Nama</th><th>Paket</th><th>Klien</th><th>Antrean</th><th>Piutang</th><th></th></tr></thead>

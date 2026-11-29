@@ -32,17 +32,18 @@ func CanMove(from, to string) bool {
 
 // Request is a service request (permohonan layanan).
 type Request struct {
-	ID         int64
-	OfficeID   int64
-	ClientID   int64
-	ClientName string
-	ServiceID  int64
-	Service    string
-	Status     string
-	Title      string
-	Notes      string
-	AssigneeID *int64
-	CreatedAt  time.Time
+	ID           int64
+	OfficeID     int64
+	ClientID     int64
+	ClientName   string
+	ServiceID    int64
+	Service      string
+	Status       string
+	Title        string
+	Notes        string
+	AssigneeID   *int64
+	AssigneeName string
+	CreatedAt    time.Time
 }
 
 // Service is a catalog entry.
@@ -85,6 +86,20 @@ func (s *Store) Create(officeID, clientID, serviceID int64, title, notes string,
 	if title == "" {
 		return 0, errors.New("judul permohonan wajib diisi")
 	}
+	// Tenant integrity: a request may only reference a client of the same
+	// office and an active catalog service. FK existence alone is not enough
+	// in a multi-office install (client ids are global).
+	var clientOffice int64
+	if err := s.db.QueryRow(`SELECT office_id FROM clients WHERE id=?`, clientID).Scan(&clientOffice); err != nil {
+		return 0, errors.New("klien tidak ditemukan")
+	}
+	if clientOffice != officeID {
+		return 0, errors.New("klien bukan milik kantor ini")
+	}
+	var svcCount int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM services WHERE id=? AND is_active=1`, serviceID).Scan(&svcCount); err != nil || svcCount == 0 {
+		return 0, errors.New("layanan tidak ditemukan/nonaktif")
+	}
 	res, err := s.db.Exec(`INSERT INTO service_requests(office_id, client_id, service_id, status, title, notes, created_by)
 		VALUES(?,?,?,?,?,?,?)`, officeID, clientID, serviceID, "DRAFT", title, notes, createdBy)
 	if err != nil {
@@ -117,10 +132,52 @@ func (s *Store) Move(officeID, id int64, to string, actorID *int64, note string)
 	return tx.Commit()
 }
 
+// Assign sets (or clears, when userID is nil) the staff member responsible
+// for a request. The assignee must be an active, non-client account in the
+// same office. The change is written to the request timeline so the handover
+// is visible to everyone, not only in the audit log.
+func (s *Store) Assign(officeID, requestID int64, userID *int64, actorID *int64) (string, error) {
+	var status string
+	if err := s.db.QueryRow(`SELECT status FROM service_requests WHERE id=? AND office_id=?`, requestID, officeID).Scan(&status); err != nil {
+		return "", errors.New("permohonan tidak ditemukan di kantor ini")
+	}
+	name := ""
+	if userID != nil {
+		err := s.db.QueryRow(`SELECT u.name FROM users u JOIN roles r ON r.id=u.role_id
+			WHERE u.id=? AND u.office_id=? AND u.is_active=1
+			AND r.name NOT IN ('client','auditor','finance')`, *userID, officeID).Scan(&name)
+		if err != nil {
+			return "", errors.New("petugas tidak ditemukan/aktif di kantor ini")
+		}
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE service_requests SET assignee_id=? WHERE id=? AND office_id=?`, userID, requestID, officeID); err != nil {
+		return "", err
+	}
+	note := "Penanggung jawab dilepas"
+	if userID != nil {
+		note = "Penanggung jawab: " + name
+	}
+	if _, err := tx.Exec(`INSERT INTO request_events(request_id, actor_id, from_status, to_status, note)
+		VALUES(?,?,?,?,?)`, requestID, actorID, status, status, note); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
 // List returns requests newest first, optionally filtered by status and client.
 func (s *Store) List(officeID int64, status string, clientID int64) ([]Request, error) {
-	q := `SELECT r.id, r.office_id, r.client_id, c.full_name, r.service_id, sv.name, r.status, r.title, r.notes, r.assignee_id, r.created_at
+	q := `SELECT r.id, r.office_id, r.client_id, c.full_name, r.service_id, sv.name, r.status, r.title, r.notes, r.assignee_id,
+		COALESCE(au.name,''), r.created_at
 		FROM service_requests r JOIN clients c ON c.id=r.client_id JOIN services sv ON sv.id=r.service_id
+		LEFT JOIN users au ON au.id=r.assignee_id
 		WHERE r.office_id=?`
 	args := []any{officeID}
 	if status != "" {
@@ -142,7 +199,7 @@ func (s *Store) List(officeID int64, status string, clientID int64) ([]Request, 
 		var r Request
 		var notes sql.NullString
 		if err := rows.Scan(&r.ID, &r.OfficeID, &r.ClientID, &r.ClientName, &r.ServiceID,
-			&r.Service, &r.Status, &r.Title, &notes, &r.AssigneeID, &r.CreatedAt); err != nil {
+			&r.Service, &r.Status, &r.Title, &notes, &r.AssigneeID, &r.AssigneeName, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		if notes.Valid {

@@ -3,10 +3,16 @@
   "short_name": "SaktiNotaris",
   "description": "Manajemen klien, permohonan, akta, register, dan keuangan kantor notaris.",
   "lang": "id",
+  "id": "/app",
   "start_url": "/app",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
+  "categories": ["business", "productivity"],
+  "shortcuts": [
+    { "name": "Dashboard", "short_name": "Dashboard", "url": "/app", "icons": [{ "src": "/assets/brand/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Daftar Klien", "short_name": "Klien", "url": "/clients", "icons": [{ "src": "/assets/brand/icon-192.png", "sizes": "192x192" }] }
+  ],
   "background_color": "#0a1428",
   "theme_color": "#0a1428",
   "icons": [

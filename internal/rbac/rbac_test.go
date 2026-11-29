@@ -44,6 +44,19 @@ func TestWebsitePermissions(t *testing.T) {
 	}
 }
 
+func TestDocManageIsNotGrantedToReadOnlyOrFinance(t *testing.T) {
+	for _, r := range []string{RoleOfficeAdmin, RoleNotary, RoleSubstitute, RoleStaff, RoleDocOperator} {
+		if !Has(r, PermManageDocs) {
+			t.Fatalf("%s harus boleh kelola dokumen", r)
+		}
+	}
+	for _, r := range []string{RoleFinance, RoleAuditor, RoleClient} {
+		if Has(r, PermManageDocs) {
+			t.Fatalf("%s tidak boleh mengubah dokumen", r)
+		}
+	}
+}
+
 func TestReadOnlyRoles(t *testing.T) {
 	if !ReadOnly(RoleAuditor) || !ReadOnly(RoleClient) {
 		t.Fatal("auditor dan client wajib read-only")

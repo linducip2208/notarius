@@ -5,21 +5,23 @@ on:
   pull_request:
 
 jobs:
-  build:
-    name: build+vet
+  quality:
+    name: quality (gofmt, build, vet)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: gofmt check
+        run: test -z "$(gofmt -l cmd internal tests scripts)"
       - name: go build
         run: go build ./...
       - name: go vet
         run: go vet ./...
 
-  unit:
-    name: unit (tanpa DB/Tesseract)
+  unit-race:
+    name: unit + race detector (Linux)
     runs-on: ubuntu-latest
     env:
       NOTARYOS_TEST_DSN: ""
@@ -28,23 +30,18 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # Tanpa NOTARYOS_TEST_DSN dan tanpa NOTARYOS_TEST_TESSERACT:
-      # - tests/ SKIP eksplisit via TestMain (exit 0, BUKAN bukti hijau)
-      # - internal/ocr TestTesseractExtract_Fixture SKIP eksplisit (opt-in lokal)
-      # Ekspektasi: 0 FAIL; SKIP eksplisit OK.
-      - name: go test internal (0 FAIL, SKIP eksplisit OK)
+      - name: go test internal
         run: go test ./internal/... -count=1
+      # Linux runner has gcc, so the race detector is mandatory here.
+      - name: go test -race
+        run: go test -race ./internal/... -count=1
 
   integration:
-    name: integration MySQL (non-blocking)
+    name: integration MySQL 8 + migrations + concurrency
     runs-on: ubuntu-latest
-    # NON-BLOCKING sementara: job ini opsional/informatif sampai
-    # integrasi MySQL stabil di CI. Lihat docs/TEST_STRATEGY.md
-    # tabel CI-vs-lokal: SKIP tanpa DSN = BUKAN bukti hijau.
-    continue-on-error: true
     services:
       mysql:
-        image: mysql:8
+        image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: notaryos_test
@@ -54,14 +51,9 @@ jobs:
           --health-cmd="mysqladmin ping -h localhost -uroot -proot"
           --health-interval=10s
           --health-timeout=5s
-          --health-retries=10
+          --health-retries=15
     env:
-      DB_HOST: 127.0.0.1
-      DB_PORT: 3306
-      DB_USER: root
-      DB_PASS: root
-      DB_NAME: notaryos_test
-      NOTARYOS_TEST_DSN: root:root@tcp(127.0.0.1:3306)/notaryos_test?parseTime=true&loc=UTC
+      NOTARYOS_TEST_DSN: root:root@tcp(127.0.0.1:3306)/notaryos_test?parseTime=true&loc=UTC&multiStatements=true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -70,25 +62,36 @@ jobs:
       - name: Tunggu MySQL healthy
         run: |
           for i in $(seq 1 30); do
-            if mysqladmin ping -h "$DB_HOST" -P "$DB_PORT" -u"$DB_USER" -p"$DB_PASS" --silent; then
+            if mysqladmin ping -h 127.0.0.1 -P 3306 -uroot -proot --silent; then
               echo "MySQL siap."
               exit 0
             fi
-            echo "menunggu MySQL... ($i/30)"
             sleep 3
           done
           echo "MySQL tidak siap tepat waktu."
           exit 1
-      # tests/integration_test.go TestMain TIDAK menjalankan migrasi:
-      # ia hanya sql.Open+Ping lalu m.Run(). Tabel diasumsikan sudah ada
-      # (clean() = DELETE FROM ...), dan sebagian test butuh seed services
-      # (mis. code PT-DIRIAN dari 005_seed.sql). Jadi CI harus menerapkan
-      # semua migrasi berurutan sebelum go test ./tests/.
-      - name: Terapkan migrasi berurutan
-        run: |
-          for f in $(ls migrations/*.sql | sort); do
-            echo "== $f =="
-            mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASS" "$DB_NAME" < "$f"
-          done
-      - name: go test integrasi MySQL
+      # TestMain in tests/integration_test.go applies migrations 001..038
+      # itself against this isolated database. No production DB is used.
+      - name: Integration + concurrency tests
         run: go test ./tests/ -count=1 -v
+
+  security:
+    name: dependency vulnerability scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+      - name: staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@latest
+          "$(go env GOPATH)/bin/staticcheck" ./...
+      - name: gosec (high severity gate)
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          "$(go env GOPATH)/bin/gosec" -severity=high ./...

@@ -5,10 +5,10 @@ Legenda: VERIFIED (kode+uji hijau), IMPLEMENTED (kode ada, uji kurang), IN_PROGR
 | ID | Nama | Lokasi | Status | Kekurangan | Risiko | Prioritas | Acceptance | Test |
 |----|------|--------|--------|------------|--------|-----------|------------|------|
 | F-001 | Auth sesi | auth, app login/logout/mfa | VERIFIED | — | Sesi dicuri bila HTTP | P0 | bcrypt12, sesi SQL, revoke, lockout implisit rate-limit | auth_test, login flow |
-| F-002 | RBAC 9/19 | rbac, middleware, sidebar can() | IMPLEMENTED | Tanpa test handler-permission matrix | client lihat menu staf bila gating lolos | P0 | matrix 9 peran × routes kunci | baru: rbac handler test |
+| F-002 | RBAC 9/19 | rbac, middleware, sidebar can() | VERIFIED | matrix handler-perm terverifikasi 2026-11-27 (`qa/PERMISSION_MATRIX.md`) | client lihat menu staf bila gating lolos | P0 | matrix 9 peran × routes kunci | matrix.py + rbac handler test |
 | F-003 | Kantor & pengguna | users, settings, office | IMPLEMENTED | tanpa deactivate/role-edit | akun zombie | P1 | CRUD+aktif/nonaktif+audit | users test |
 | F-004 | Migrasi | database, 001-009 | IMPLEMENTED | per-file tidak atomik; split `;` naif | partial migrate | P1 | tx per-file + rerun idempoten | migration rerun test |
-| F-005 | Audit log | audit, auditPage | IMPLEMENTED | UI baru belum diuji browser | — | P0 | semua mutasi P0 tercatat, imutabel | audit insert test |
+| F-005 | Audit log | audit, auditPage | VERIFIED | UI /audit tercakup sweep browser 189/189 (`qa/UI_AUDIT_RAW.md`) | — | P0 | semua mutasi P0 tercatat, imutabel | audit insert test + sweep UI |
 | F-006/007/008 | Klien/duplikat/identitas | clients, client_detail | VERIFIED | tanpa edit/hapus | — | P0 | validasi NIK/email/telp, verifikasi manusia | integration TestClientsDuplicates |
 | F-009 | Perwakilan & BO | clients reps, corp BO | VERIFIED | — | — | P0 | reps+BO pct/PEP | TestBeneficialOwner |
 | F-010 | Katalog layanan | services seed | VERIFIED | — | — | P1 | 22 layanan aktif | seed count |

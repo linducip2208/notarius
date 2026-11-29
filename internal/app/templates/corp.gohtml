@@ -1,5 +1,5 @@
 {{define "corp_wizard"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/requests/{{.Data.Req.ID}}">Permohonan #{{.Data.Req.ID}}</a></li><li class="breadcrumb-item active">Wizard Korporat</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/requests/{{.Data.Req.ID}}">Permohonan #{{.Data.Req.ID}}</a></li><li class="breadcrumb-item active">Wizard Korporat</li></ol></nav>
 <div class="card mb-3"><div class="card-body">
 <h3 class="card-title">Wizard: {{.Data.Company.Name}} ({{.Data.Company.EntityType}}) — {{.Data.Done}}/{{.Data.Total}} langkah</h3>
 <div class="progress mb-2"><div class="progress-bar" role="progressbar" style="width:{{if .Data.Total}}calc(100% * {{.Data.Done}} / {{.Data.Total}}){{else}}0%{{end}}"></div></div>
@@ -33,7 +33,7 @@
 {{template "page_close" .}}{{end}}
 
 {{define "ajb_wizard"}}{{template "head" .}}{{template "page_open" .}}
-<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dashboard</a></li><li class="breadcrumb-item"><a href="/requests/{{.Data.Req.ID}}">Permohonan #{{.Data.Req.ID}}</a></li><li class="breadcrumb-item active">Wizard AJB</li></ol></nav>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/app">Dasbor</a></li><li class="breadcrumb-item"><a href="/requests/{{.Data.Req.ID}}">Permohonan #{{.Data.Req.ID}}</a></li><li class="breadcrumb-item active">Wizard AJB</li></ol></nav>
 <div class="card mb-3"><div class="card-body">
 <h3 class="card-title">Wizard AJB — {{.Data.Req.Title}} ({{.Data.CheckDone}}/{{.Data.CheckTotal}} syarat)</h3>
 <p class="text-secondary small mb-2">4 langkah memandu dari penjual → pembeli → objek &amp; pajak → catat ke Register PPAT. Wizard ini hanya memandu + link; penyimpanan memakai endpoint yang sudah ada (<code>POST /ppat</code>, <code>POST /requests/{id}/checklist</code>).</p>
@@ -59,7 +59,7 @@
 <div class="card-body"><p class="small mb-1">Sertifikat: <strong>{{if .Data.Sertifikat}}{{.Data.Sertifikat}}{{else}}—{{end}}</strong> · Luas/lokasi: <strong>{{if .Data.LuasLokasi}}{{.Data.LuasLokasi}}{{else}}—{{end}}</strong>{{if .Data.Nilai}} · Nilai: <strong>{{.Data.Nilai}}</strong>{{end}}</p>
 <ul class="small mb-0"><li>Cek bersih BPN (tidak sengketa/blokir) — sertifikat asli</li><li>PBB lunas 10 thn + NOP sesuai sertifikat</li><li>PPh penjual lunas + BPHTB pembeli lunas (validasi)</li></ul></div></div>
 </div><div class="col-md-6">
-<div class="card mb-3"><div class="card-header"><h3 class="card-title">4 · Review &amp; Catat PPAT</h3></div>
+<div class="card mb-3"><div class="card-header"><h3 class="card-title">4 · Tinjau &amp; Catat PPAT</h3></div>
 <form method="post" action="/ppat"><div class="card-body row">{{template "csrf" .}}
 <input type="hidden" name="jenis" value="AJB"/>
 <div class="col-md-6 mb-2"><input class="form-control" name="penjual" placeholder="Penjual" value="{{.Data.Penjual}}"/></div>
@@ -73,7 +73,7 @@
 <div class="col-12 text-end"><button class="btn btn-primary" type="submit">Catat ke Register PPAT</button></div>
 </div></form></div>
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">Checklist PPAT-AJB ({{.Data.CheckDone}}/{{.Data.CheckTotal}})</h3><div class="ms-auto"><a class="btn btn-sm btn-ghost-secondary" href="/requests/{{.Data.Req.ID}}">Kelola di detail</a></div></div>
-<div class="card-body">{{range .Data.Checklist}}<form method="post" action="/requests/{{$.Data.Req.ID}}/checklist" class="d-flex gap-1 align-items-center mb-1">{{template "csrf" $}}<input type="hidden" name="item_id" value="{{.ID}}"/><span class="small flex-fill">{{if eq .Status "VERIFIED"}}✅{{else if eq .Status "RECEIVED"}}📥{{else}}⬜{{end}} {{.Label}}</span><select class="form-select form-select-sm" name="status" style="max-width:130px"><option value="RECEIVED">RECEIVED</option><option value="VERIFIED">VERIFIED</option><option value="MISSING">MISSING</option></select><button class="btn btn-sm btn-outline-primary" type="submit">OK</button></form>{{else}}<p class="text-secondary small mb-0">Belum ada checklist untuk permohonan ini — pasang paket standar via <code>/dms/checklists → ⚡ Pasang Standar</code> (paket PPAT-AJB).</p>{{end}}</div></div>
+<div class="card-body">{{range .Data.Checklist}}<form method="post" action="/requests/{{$.Data.Req.ID}}/checklist" class="d-flex gap-1 align-items-center mb-1">{{template "csrf" $}}<input type="hidden" name="item_id" value="{{.ID}}"/><span class="small flex-fill">{{if eq .Status "VERIFIED"}}✅{{else if eq .Status "RECEIVED"}}📥{{else}}⬜{{end}} {{.Label}}</span><select class="form-select form-select-sm" name="status" style="max-width:130px"><option value="RECEIVED">RECEIVED</option><option value="VERIFIED">VERIFIED</option><option value="MISSING">MISSING</option></select><button class="btn btn-sm btn-outline-primary" type="submit">Simpan</button></form>{{else}}<p class="text-secondary small mb-0">Belum ada checklist untuk permohonan ini — pasang paket standar via <code>/dms/checklists → ⚡ Pasang Standar</code> (paket PPAT-AJB).</p>{{end}}</div></div>
 <div class="card mb-3"><div class="card-header"><h3 class="card-title">PPAT Terkait Permohonan</h3></div>
 <div class="card-body">{{range .Data.PpatRows}}<div class="small mb-1"><strong>{{.No}}</strong> ({{.Jenis}}) — {{.Penjual}} → {{.Pembeli}} · {{.Sertifikat}} {{.Luas}} {{.Lokasi}} · <span class="badge bg-blue-lt">{{.Status}}</span> <a href="/ppat/{{.ID}}/blanko">Blanko</a></div>{{else}}<p class="text-secondary small mb-0">Belum ada register PPAT tertaut (tertambat via draf akta permohonan ini). Catat lewat langkah 4 di atas.</p>{{end}}</div></div>
 </div></div>
